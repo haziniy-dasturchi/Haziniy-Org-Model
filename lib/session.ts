@@ -2,9 +2,15 @@ import crypto from "crypto";
 
 export const SESSION_COOKIE = "haziniy_admin_session";
 
-// Set SESSION_SECRET in Vercel env for real security; fallback keeps the app working.
-export const SESSION_SECRET =
-  process.env.SESSION_SECRET || "haziniy-org-model::fallback-session-secret::v1";
+/**
+ * Sessiya imzo kaliti faqat muhit o'zgaruvchisidan (SESSION_SECRET) olinadi.
+ * Kodda zaxira kalit yo'q: aks holda kodni ko'rgan har kim admin cookie'sini soxtalashtira olardi.
+ * Kalit sozlanmagan bo'lsa, sessiyalar yaratilmaydi va qabul qilinmaydi.
+ */
+export function getSessionSecret(): string | null {
+  const s = process.env.SESSION_SECRET;
+  return s && s.length >= 32 ? s : null;
+}
 
 export interface AdminSession {
   id: string;
@@ -20,7 +26,9 @@ function b64url(buf: Buffer): string {
 }
 
 function sign(payload: string): string {
-  return b64url(crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest());
+  const secret = getSessionSecret();
+  if (!secret) throw new Error("SESSION_SECRET sozlanmagan");
+  return b64url(crypto.createHmac("sha256", secret).update(payload).digest());
 }
 
 /** Cookie value = base64url(JSON) + "." + HMAC-SHA256 signature */
@@ -39,6 +47,7 @@ export function decodeSession(value: string | undefined | null): AdminSession | 
   if (dot <= 0) return null;
   const payload = raw.slice(0, dot);
   const sig = raw.slice(dot + 1);
+  if (!getSessionSecret()) return null;
   const expected = sign(payload);
   if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
     return null;

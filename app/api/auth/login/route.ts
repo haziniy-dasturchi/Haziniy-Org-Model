@@ -1,10 +1,25 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { SESSION_COOKIE, encodeSession } from "@/lib/session";
+import { SESSION_COOKIE, encodeSession, getSessionSecret } from "@/lib/session";
 
-// Admin ma'lumotlari
-const ADMIN_PHONE = "998889692313";
-const ADMIN_PASS = "89692313";
+// Admin ma'lumotlari faqat muhit o'zgaruvchilaridan olinadi (Vercel → Settings → Environment Variables):
+//   ADMIN_PHONE    — masalan 998901234567 (faqat raqamlar)
+//   ADMIN_PASSWORD — admin paroli
+//   SESSION_SECRET — kamida 32 belgili tasodifiy matn
+function adminConfig() {
+  const phone = (process.env.ADMIN_PHONE || "").replace(/\D/g, "");
+  const password = process.env.ADMIN_PASSWORD || "";
+  if (!phone || password.length < 8 || !getSessionSecret()) return null;
+  return { phone, password };
+}
+
+/** Vaqtga bog'liq hujumlarga chidamli taqqoslash */
+function safeEqual(a: string, b: string): boolean {
+  const ha = crypto.createHash("sha256").update(a).digest();
+  const hb = crypto.createHash("sha256").update(b).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
 
 export async function POST(request: Request) {
   try {
@@ -17,14 +32,23 @@ export async function POST(request: Request) {
       );
     }
 
-    const digitsOnly = String(phone).replace(/\D/g, "");
+    const config = adminConfig();
+    if (!config) {
+      return NextResponse.json(
+        { error: "Admin kirishi serverda sozlanmagan (ADMIN_PHONE, ADMIN_PASSWORD, SESSION_SECRET)" },
+        { status: 503 }
+      );
+    }
 
-    // Admin tekshiruvi (+998889692313 / 89692313)
-    if (digitsOnly === ADMIN_PHONE && String(password) === ADMIN_PASS) {
+    const digitsOnly = String(phone).replace(/\D/g, "");
+    const phoneOk = safeEqual(digitsOnly, config.phone);
+    const passOk = safeEqual(String(password), config.password);
+
+    if (phoneOk && passOk) {
       const sessionData = {
-        id: "admin-muhammad-said-hasan",
-        phone: "+998889692313",
-        full_name: "Muhammad Said Hasan",
+        id: "admin",
+        phone: "+" + config.phone,
+        full_name: "Admin",
         role: "admin",
         createdAt: new Date().toISOString(),
         exp: Date.now() + 7 * 24 * 60 * 60 * 1000,

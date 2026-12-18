@@ -14,8 +14,8 @@ const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, anonKey);
 
 async function createAdmin() {
-  const email = "haziniy998889692313@gmail.com";
-  const password = "89692313";
+  const email = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
 
   console.log(`🔑 Foydalanuvchi yaratish/kirish sinab ko'rilmoqda: ${email}...`);
 
@@ -49,7 +49,7 @@ async function createAdmin() {
     options: {
       data: {
         full_name: "Muhammad Said Hasan",
-        phone: "+998889692313",
+        phone: "+" + process.env.ADMIN_PHONE,
       },
     },
   });

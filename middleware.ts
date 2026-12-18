@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET || "haziniy-org-model::fallback-session-secret::v1";
+// Imzo kaliti faqat muhit o'zgaruvchisidan (lib/session.ts bilan bir xil qoida)
+const SESSION_SECRET = process.env.SESSION_SECRET || "";
 
 function b64urlToBytes(s: string): Uint8Array<ArrayBuffer> {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
@@ -10,6 +10,7 @@ function b64urlToBytes(s: string): Uint8Array<ArrayBuffer> {
 }
 
 async function verifyAdminCookie(value: string): Promise<boolean> {
+  if (SESSION_SECRET.length < 32) return false;
   try {
     let raw = value;
     try {

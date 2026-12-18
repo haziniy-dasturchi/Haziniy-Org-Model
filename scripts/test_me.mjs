@@ -3,8 +3,8 @@ async function testMeRoute() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      phone: "+998889692313",
-      password: "89692313",
+      phone: "+" + process.env.ADMIN_PHONE,
+      password: process.env.ADMIN_PASSWORD,
     }),
   });
 

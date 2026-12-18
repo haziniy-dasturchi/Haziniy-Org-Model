@@ -12,7 +12,7 @@ function LoginForm() {
   const redirectPath = searchParams.get("redirect") || "/admin";
   const errorParam = searchParams.get("error");
 
-  const [phone, setPhone] = useState("+998889692313");
+  const [phone, setPhone] = useState("+998");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);

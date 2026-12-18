@@ -14,8 +14,8 @@ const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, anonKey);
 
 async function testSignIn() {
-  const email = "haziniy998889692313@gmail.com";
-  const password = "89692313";
+  const email = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
 
   console.log(`🔐 Kirish sinab ko'rilmoqda: ${email}...`);
 
