@@ -19,6 +19,7 @@ import {
 import { Employee, Position, Department, Branch, isTeachingOrSupportRole } from "@/types";
 import { EditEmployeeModal } from "./EditEmployeeModal";
 import { EmployeeCertificatesCarousel } from "./EmployeeCertificatesCarousel";
+import { EmployeePresentation } from "./EmployeePresentation";
 
 interface EmployeeProfileViewProps {
   employee: Employee & {
@@ -293,6 +294,14 @@ export function EmployeeProfileView({
               </div>
             )}
           </div>
+
+          {/* Shaxsiy taqdimot (PDF / HTML / PPTX) */}
+          <EmployeePresentation
+            employeeId={employee.id}
+            presentation={employee.presentation}
+            isAdmin={isAdmin}
+            onChange={(p) => setEmployee((prev) => ({ ...prev, presentation: p }))}
+          />
 
           {/* Sertifikatlar va Diplomlar Karuseli */}
           <EmployeeCertificatesCarousel

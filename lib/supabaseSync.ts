@@ -212,6 +212,8 @@ export async function pushStoreSnapshotToSupabase(store: any): Promise<string | 
         const { data: allRows } = await (client as any)
           .from("ai_recommendations")
           .select("id, created_at")
+          // Taqdimot fayl bo'laklari 1990-2010 sanalari bilan saqlanadi — ularga tegmaymiz
+          .gte("created_at", "2015-01-01T00:00:00Z")
           .order("created_at", { ascending: false })
           .limit(40);
 

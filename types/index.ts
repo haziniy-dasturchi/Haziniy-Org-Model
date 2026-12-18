@@ -56,6 +56,18 @@ export interface CertificateItem {
   issued_date?: string | null;
 }
 
+export type PresentationKind = "pdf" | "html" | "pptx";
+
+export interface PresentationFile {
+  file_id: string; // bo'laklar (chunks) kaliti
+  name: string;
+  kind: PresentationKind;
+  mime: string;
+  size: number;
+  chunks: number;
+  uploaded_at: string;
+}
+
 export interface Employee {
   id: string;
   position_id: string | null;
@@ -70,6 +82,7 @@ export interface Employee {
   personal_yqm: string | null;
   certificates?: CertificateItem[];
   subject?: string | null; // O'qitadigan fani
+  presentation?: PresentationFile | null; // Shaxsiy taqdimot (PDF / HTML / PPTX)
   archived_at?: string | null; // Arxivga o'tkazilgan vaqt (ishdan bo'shagan xodim)
   archived_position_title?: string | null; // Arxivga tushgan paytdagi lavozimi (masalan: Arab tili, Ingliz tili, Matematika)
   created_at: string;
