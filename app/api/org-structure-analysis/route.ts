@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminSession } from '@/lib/adminAuth';
-import { getLatestOrgAIAnalysis, resolveOrgRecommendation, updateOrgRecommendation, getFullOrgStructure, ensureStoreSyncedFromSupabase, syncCurrentStoreToCloud } from '@/lib/dataStore';
+import { getLatestOrgAIAnalysis, resolveOrgRecommendation, updateOrgRecommendation, getFullOrgStructure, ensureStoreSyncedFromSupabase, commitToCloud } from '@/lib/dataStore';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
 
     await ensureStoreSyncedFromSupabase(false);
     const analysis = await getLatestOrgAIAnalysis(true);
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
 
     return NextResponse.json(
       { success: true, analysis },
@@ -67,7 +67,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Tavsiya topilmadi' }, { status: 404, headers: NO_CACHE_HEADERS });
     }
 
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
     const fullDepts = getFullOrgStructure();
 
     return NextResponse.json({
@@ -99,7 +99,7 @@ export async function PUT(request: NextRequest) {
 
     await ensureStoreSyncedFromSupabase(false);
     const updated = await updateOrgRecommendation(item_id, updates);
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
 
     return NextResponse.json({
       success: true,

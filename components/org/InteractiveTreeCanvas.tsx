@@ -362,6 +362,8 @@ export function InteractiveTreeCanvas({
                     {asoschiEmp.photo_url ? (
                       <div className="relative overflow-hidden rounded-full h-9 w-9">
                         <img
+                          loading="lazy"
+                          decoding="async"
                           src={asoschiEmp.photo_url}
                           alt={asoschiEmp.full_name}
                           draggable={false}
@@ -546,6 +548,8 @@ export function InteractiveTreeCanvas({
                       {menejerEmp.photo_url ? (
                         <div className="relative overflow-hidden rounded-full h-9 w-9">
                           <img
+                            loading="lazy"
+                            decoding="async"
                             src={menejerEmp.photo_url}
                             alt={menejerEmp.full_name}
                             draggable={false}

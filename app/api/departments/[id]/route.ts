@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminSession } from "@/lib/adminAuth";
-import { saveDepartment, deleteDepartment, getDepartmentById, ensureStoreSyncedFromSupabase, syncCurrentStoreToCloud } from "@/lib/dataStore";
+import { saveDepartment, deleteDepartment, getDepartmentById, ensureStoreSyncedFromSupabase, commitToCloud } from "@/lib/dataStore";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -46,7 +46,7 @@ export async function PUT(
       branch_ids: branch_ids !== undefined ? (Array.isArray(branch_ids) ? branch_ids : []) : undefined,
     });
 
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
 
     return NextResponse.json({ success: true, department: dept }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
@@ -65,7 +65,7 @@ export async function DELETE(
 
     await ensureStoreSyncedFromSupabase(false);
     deleteDepartment(params.id);
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
 
     return NextResponse.json({ success: true }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {

@@ -138,6 +138,8 @@ export function OrgEmployeePill({
           {employee.photo_url ? (
             <div className="relative overflow-hidden rounded-full h-8 w-8">
               <img
+                loading="lazy"
+                decoding="async"
                 src={employee.photo_url}
                 alt={employee.full_name}
                 draggable={false}

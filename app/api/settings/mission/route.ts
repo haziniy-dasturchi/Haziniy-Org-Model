@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminSession } from "@/lib/adminAuth";
-import { getMission, saveMission, ensureStoreSyncedFromSupabase, syncCurrentStoreToCloud } from "@/lib/dataStore";
+import { getMission, saveMission, ensureStoreSyncedFromSupabase, commitToCloud } from "@/lib/dataStore";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
 
     await ensureStoreSyncedFromSupabase(false);
     const saved = saveMission(mission);
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
     return NextResponse.json({ success: true, mission: saved }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });

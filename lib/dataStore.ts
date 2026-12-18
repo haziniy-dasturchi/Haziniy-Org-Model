@@ -9,13 +9,19 @@ import {
 } from "./defaultOrgData";
 import { analyzeOrgStructureWithGemini } from "./geminiOrgAgent";
 import {
+  fetchLatestSnapshotId,
   fetchStoreSnapshotFromSupabase,
   pushStoreSnapshotToSupabase,
 } from "./supabaseSync";
 
 let memoryStoreCache: OrgStoreSchema | null = null;
 let lastSyncTimestamp = 0;
-const SYNC_TTL_MS = 60000; // 60s memory cache with background revalidation
+// Id of the Supabase snapshot row that memoryStoreCache corresponds to.
+let syncedSnapshotId: string | null = null;
+// Within this window repeated calls (e.g. page + its API calls) skip even the cheap version check.
+const VERSION_CHECK_DEBOUNCE_MS = 1500;
+let lastVersionCheck = 0;
+let lastDownloadFailure = 0;
 
 const isVercel = Boolean(process.env.VERCEL);
 const localDataDir = path.join(process.cwd(), "data");
@@ -112,27 +118,72 @@ function getInitialStore(): OrgStoreSchema {
   };
 }
 
+let inflightSync: Promise<OrgStoreSchema | null> | null = null;
+
+function persistToDiskAsync(store: OrgStoreSchema) {
+  // Non-blocking, compact write (pretty-printing 2MB JSON synchronously blocked every request)
+  try {
+    ensureDataDir();
+    fs.promises.writeFile(storeFilePath, JSON.stringify(store), "utf8").catch(() => {});
+  } catch {}
+}
+
+async function downloadSnapshot(): Promise<OrgStoreSchema | null> {
+  if (inflightSync) return inflightSync;
+  inflightSync = (async () => {
+    try {
+      const snap = await fetchStoreSnapshotFromSupabase();
+      if (snap && Array.isArray(snap.data.departments) && snap.data.departments.length > 0) {
+        memoryStoreCache = snap.data;
+        syncedSnapshotId = snap.id;
+        lastSyncTimestamp = Date.now();
+        persistToDiskAsync(snap.data);
+        return snap.data as OrgStoreSchema;
+      }
+    } catch (err) {
+      console.warn("Could not sync store from Supabase:", err);
+    }
+    return null;
+  })().finally(() => {
+    inflightSync = null;
+  });
+  return inflightSync;
+}
+
+/**
+ * Makes sure this server instance has the newest data.
+ * Every call does a tiny "latest snapshot id" query; the ~2MB snapshot itself is downloaded
+ * only when another instance has saved something newer. This keeps pages fast while
+ * guaranteeing that a save is visible on the very next refresh on any Vercel instance
+ * (previously a 60s per-instance cache served — and re-saved — stale data, which is how
+ * freshly uploaded certificates disappeared).
+ */
 export async function ensureStoreSyncedFromSupabase(force = false): Promise<OrgStoreSchema> {
   const now = Date.now();
-  // If memoryStoreCache was synced from Supabase within SYNC_TTL_MS and not forced, return it instantly
-  if (!force && memoryStoreCache && lastSyncTimestamp > 0 && now - lastSyncTimestamp < SYNC_TTL_MS) {
+  if (!force && memoryStoreCache && syncedSnapshotId && now - lastVersionCheck < VERSION_CHECK_DEBOUNCE_MS) {
+    return memoryStoreCache;
+  }
+  lastVersionCheck = now;
+
+  if (memoryStoreCache && syncedSnapshotId) {
+    const latestId = await fetchLatestSnapshotId();
+    if (latestId === null) {
+      // Supabase unreachable — serve what we have
+      return memoryStoreCache;
+    }
+    if (latestId === syncedSnapshotId) {
+      return memoryStoreCache;
+    }
+  }
+
+  // If Supabase was just unreachable, don't make every request wait on it again
+  if (memoryStoreCache && now - lastDownloadFailure < 30000) {
     return memoryStoreCache;
   }
 
-  try {
-    const cloudSnapshot = await fetchStoreSnapshotFromSupabase();
-    if (cloudSnapshot && Array.isArray(cloudSnapshot.departments) && cloudSnapshot.departments.length > 0) {
-      memoryStoreCache = cloudSnapshot;
-      lastSyncTimestamp = Date.now();
-      try {
-        ensureDataDir();
-        fs.writeFileSync(storeFilePath, JSON.stringify(cloudSnapshot, null, 2), "utf8");
-      } catch {}
-      return cloudSnapshot;
-    }
-  } catch (err) {
-    console.warn("Could not sync store from Supabase:", err);
-  }
+  const cloud = await downloadSnapshot();
+  if (cloud) return cloud;
+  lastDownloadFailure = Date.now();
 
   // Fallback to local/tmp disk if Supabase is unreachable or empty
   if (!memoryStoreCache) {
@@ -182,48 +233,65 @@ export function readStore(): OrgStoreSchema {
   return initial;
 }
 
+// Incremented on every local write (stores are mutated in place, so identity is not enough)
+let localVersion = 0;
+let pendingPush: { version: number; promise: Promise<boolean> } | null = null;
+
+function startPush(store: OrgStoreSchema): Promise<boolean> {
+  const version = localVersion;
+  // NB: pushStoreSnapshotToSupabase serializes the store synchronously before its first await
+  const promise = pushStoreSnapshotToSupabase(store)
+    .then((id) => {
+      if (id) {
+        // Only adopt the new id if no newer local write happened meanwhile
+        if (version === localVersion) syncedSnapshotId = id;
+        return true;
+      }
+      return false;
+    })
+    .catch((err) => {
+      console.error("Push to Supabase failed:", err);
+      return false;
+    });
+  pendingPush = { version, promise };
+  return promise;
+}
+
 export function writeStore(store: OrgStoreSchema) {
+  localVersion++;
   memoryStoreCache = store;
   lastSyncTimestamp = Date.now();
-  ensureDataDir();
-  try {
-    fs.writeFileSync(storeFilePath, JSON.stringify(store, null, 2), "utf8");
-  } catch (err) {
-    console.error("Error writing org_store.json:", err);
-  }
-
-  // Fire-and-forget background push to Supabase Cloud
-  pushStoreSnapshotToSupabase(store).catch((pushErr) => {
-    console.error("Background push to Supabase failed:", pushErr);
-  });
+  persistToDiskAsync(store);
+  // Background push; API routes await it via syncCurrentStoreToCloud()
+  startPush(store);
 }
 
 export async function writeStoreAsync(store: OrgStoreSchema): Promise<void> {
+  localVersion++;
   memoryStoreCache = store;
   lastSyncTimestamp = Date.now();
-  ensureDataDir();
-  try {
-    fs.writeFileSync(storeFilePath, JSON.stringify(store, null, 2), "utf8");
-  } catch (err) {
-    console.error("Error writing org_store.json:", err);
-  }
-
-  try {
-    await pushStoreSnapshotToSupabase(store);
-  } catch (pushErr) {
-    console.error("writeStoreAsync to Supabase failed:", pushErr);
-  }
+  persistToDiskAsync(store);
+  await startPush(store);
 }
 
 export async function syncCurrentStoreToCloud(): Promise<boolean> {
   const store = readStore();
-  try {
-    const success = await pushStoreSnapshotToSupabase(store);
-    lastSyncTimestamp = Date.now();
-    return success;
-  } catch (err) {
-    console.error("syncCurrentStoreToCloud failed:", err);
-    return false;
+  // Reuse the push writeStore() already started for this exact state instead of uploading twice
+  if (pendingPush && pendingPush.version === localVersion) {
+    return pendingPush.promise;
+  }
+  return startPush(store);
+}
+
+/**
+ * Awaits the cloud save of the current state. On Vercel, local disk is ephemeral, so a failed
+ * cloud save means the change is effectively lost — surface it as an error instead of
+ * pretending it was saved.
+ */
+export async function commitToCloud(): Promise<void> {
+  const ok = await syncCurrentStoreToCloud();
+  if (!ok && isVercel) {
+    throw new Error("Ma'lumot bulutga (Supabase) saqlanmadi. Iltimos, qayta urinib ko'ring.");
   }
 }
 
@@ -647,6 +715,50 @@ export function getFullOrgStructure(): any[] {
       };
     })
     .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+}
+
+/**
+ * Lightweight org structure for public pages: base64 photos are replaced with
+ * cacheable /api/photo URLs and heavy fields (certificates, resume) are dropped.
+ * This shrinks the home page payload from ~2MB to a few KB.
+ */
+export function photoVersion(dataUrl: string): string {
+  return crypto.createHash("md5").update(dataUrl).digest("hex").slice(0, 10);
+}
+
+const photoVersionCache = new Map<string, string>();
+function cachedPhotoVersion(id: string, dataUrl: string): string {
+  const key = id + ":" + dataUrl.length + ":" + dataUrl.slice(-32);
+  let v = photoVersionCache.get(key);
+  if (!v) {
+    v = photoVersion(dataUrl);
+    photoVersionCache.set(key, v);
+  }
+  return v;
+}
+
+export function toPublicPhotoUrl(id: string, photoUrl: string | null | undefined): string | null {
+  if (!photoUrl) return null;
+  if (!photoUrl.startsWith("data:")) return photoUrl;
+  return `/api/photo/${encodeURIComponent(id)}?v=${cachedPhotoVersion(id, photoUrl)}`;
+}
+
+export function getPublicOrgStructure(): any[] {
+  return getFullOrgStructure().map((dept) => ({
+    ...dept,
+    positions: dept.positions.map((pos: any) => ({
+      ...pos,
+      employees: (pos.employees || []).map((e: any) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { certificates, resume, position, ...rest } = e;
+        return {
+          ...rest,
+          position: position ? { id: position.id, title: position.title, department_id: position.department_id } : undefined,
+          photo_url: toPublicPhotoUrl(e.id, e.photo_url),
+        };
+      }),
+    })),
+  }));
 }
 
 // ==========================================

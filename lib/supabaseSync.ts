@@ -28,6 +28,7 @@ export function getSyncSupabaseClient(forceFallback = false) {
         fetch: (input: RequestInfo | URL, init?: RequestInit) => {
           return fetch(input, {
             ...init,
+            signal: init?.signal ?? AbortSignal.timeout(15000),
             cache: "no-store",
             next: { revalidate: 0 },
           } as RequestInit);
@@ -44,56 +45,100 @@ export function getSyncSupabaseClient(forceFallback = false) {
 /**
  * Fast snapshot fetch: queries only the top 2 rows, saving 80-90% bandwidth.
  */
-export async function fetchStoreSnapshotFromSupabase(): Promise<any | null> {
-  let sb = getSyncSupabaseClient();
-  if (!sb) return null;
-
-  try {
-    let { data, error } = await (sb as any)
-      .from("ai_recommendations")
-      .select("id, recommendation_text, created_at")
-      .order("created_at", { ascending: false })
-      .limit(5);
-
-    if (error) {
-      lastSupabaseSyncError = "Query error: " + error.message;
-      const fallbackSb = getSyncSupabaseClient(true);
-      if (fallbackSb) {
-        const retry = await (fallbackSb as any)
-          .from("ai_recommendations")
-          .select("id, recommendation_text, created_at")
-          .order("created_at", { ascending: false })
-          .limit(5);
-        data = retry.data;
-        error = retry.error;
+function parseSnapshotRow(row: any): any | null {
+  if (row && row.recommendation_text && typeof row.recommendation_text === "string") {
+    try {
+      const parsed = JSON.parse(row.recommendation_text);
+      if (parsed && parsed.__haziniy_store_sync__ && parsed.data && Array.isArray(parsed.data.departments)) {
+        return parsed.data;
       }
+      if (parsed && Array.isArray(parsed.departments) && parsed.departments.length > 0) {
+        return parsed;
+      }
+    } catch {
+      // ignore corrupted row
     }
+  }
+  return null;
+}
 
-    if (error || !data || (data as any[]).length === 0) {
+function sameAsFallback(): boolean {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || VALID_FALLBACK_URL;
+  return url === VALID_FALLBACK_URL;
+}
+
+async function withFallback<T>(run: (client: any) => Promise<{ data: T; error: any }>): Promise<{ data: T | null; error: any }> {
+  const sb = getSyncSupabaseClient();
+  if (!sb) return { data: null, error: new Error("No client") };
+  let res = await run(sb);
+  if (res.error && !sameAsFallback()) {
+    const fb = getSyncSupabaseClient(true);
+    if (fb) res = await run(fb);
+  }
+  return res;
+}
+
+/**
+ * Very cheap query (no payload): returns the id of the newest snapshot row.
+ * Used on every request to detect whether this instance's in-memory copy is stale.
+ */
+export async function fetchLatestSnapshotId(): Promise<string | null> {
+  try {
+    const { data, error } = await withFallback<any[]>((c) =>
+      c.from("ai_recommendations").select("id").order("created_at", { ascending: false }).limit(1)
+    );
+    if (error || !data || data.length === 0) {
+      lastSupabaseSyncError = error ? error.message : "Empty data returned";
+      return null;
+    }
+    return String(data[0].id);
+  } catch (err: any) {
+    lastSupabaseSyncError = "Exception: " + err.message;
+    return null;
+  }
+}
+
+/**
+ * Downloads the newest valid snapshot (one ~2MB row; older rows only if the newest is invalid).
+ */
+export async function fetchStoreSnapshotFromSupabase(): Promise<{ id: string; data: any } | null> {
+  try {
+    const { data, error } = await withFallback<any[]>((c) =>
+      c
+        .from("ai_recommendations")
+        .select("id, recommendation_text, created_at")
+        .order("created_at", { ascending: false })
+        .limit(1)
+    );
+    if (error || !data || data.length === 0) {
       lastSupabaseSyncError = error ? error.message : "Empty data returned";
       return null;
     }
 
-    for (const row of data as any[]) {
-      if (row.recommendation_text && typeof row.recommendation_text === "string") {
-        try {
-          const parsed = JSON.parse(row.recommendation_text);
-          if (parsed && parsed.__haziniy_store_sync__ && parsed.data && Array.isArray(parsed.data.departments)) {
-            lastSupabaseSyncError = null;
-            return parsed.data;
-          }
-          if (parsed && Array.isArray(parsed.departments) && parsed.departments.length > 0) {
-            lastSupabaseSyncError = null;
-            return parsed;
-          }
-        } catch {
-          // ignore corrupted row
+    let rows: any[] = data;
+    let parsed = parseSnapshotRow(rows[0]);
+    if (!parsed) {
+      const older = await withFallback<any[]>((c) =>
+        c
+          .from("ai_recommendations")
+          .select("id, recommendation_text, created_at")
+          .order("created_at", { ascending: false })
+          .range(1, 5)
+      );
+      rows = older.data || [];
+      for (const row of rows) {
+        parsed = parseSnapshotRow(row);
+        if (parsed) {
+          lastSupabaseSyncError = null;
+          return { id: String(data[0].id), data: parsed };
         }
       }
+      lastSupabaseSyncError = "No valid store sync record found";
+      return null;
     }
 
-    lastSupabaseSyncError = "No valid store sync record found";
-    return null;
+    lastSupabaseSyncError = null;
+    return { id: String(rows[0].id), data: parsed };
   } catch (err: any) {
     lastSupabaseSyncError = "Exception: " + err.message;
     console.warn("fetchStoreSnapshotFromSupabase exception:", err.message);
@@ -104,7 +149,7 @@ export async function fetchStoreSnapshotFromSupabase(): Promise<any | null> {
 /**
  * Pushes the store snapshot to Supabase and ensures data is saved.
  */
-export async function pushStoreSnapshotToSupabase(store: any): Promise<boolean> {
+export async function pushStoreSnapshotToSupabase(store: any): Promise<string | false> {
   let sb = getSyncSupabaseClient();
   if (!sb) {
     return false;
@@ -121,16 +166,22 @@ export async function pushStoreSnapshotToSupabase(store: any): Promise<boolean> 
       data: store,
     };
 
-    let { error } = await (sb as any).from("ai_recommendations").insert({
-      recommendation_text: JSON.stringify(payload),
-    });
+    const body = JSON.stringify(payload);
+    let { data: inserted, error } = await (sb as any)
+      .from("ai_recommendations")
+      .insert({ recommendation_text: body })
+      .select("id")
+      .single();
 
-    if (error) {
+    if (error && !sameAsFallback()) {
       const fallbackSb = getSyncSupabaseClient(true);
       if (fallbackSb) {
-        const retry = await (fallbackSb as any).from("ai_recommendations").insert({
-          recommendation_text: JSON.stringify(payload),
-        });
+        const retry = await (fallbackSb as any)
+          .from("ai_recommendations")
+          .insert({ recommendation_text: body })
+          .select("id")
+          .single();
+        inserted = retry.data;
         error = retry.error;
       }
     }
@@ -142,6 +193,7 @@ export async function pushStoreSnapshotToSupabase(store: any): Promise<boolean> 
     }
 
     lastSupabaseSyncError = null;
+    const insertedId = inserted && inserted.id != null ? String(inserted.id) : "unknown";
 
     // Asynchronous lightweight cleanup: keep latest 3 snapshots
     try {
@@ -162,7 +214,7 @@ export async function pushStoreSnapshotToSupabase(store: any): Promise<boolean> 
       // cleanup is non-critical
     }
 
-    return true;
+    return insertedId;
   } catch (err: any) {
     lastSupabaseSyncError = "Push exception: " + err.message;
     console.error("pushStoreSnapshotToSupabase exception:", err.message);

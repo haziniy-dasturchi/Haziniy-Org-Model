@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminSession } from "@/lib/adminAuth";
-import { getPositions, savePosition, ensureStoreSyncedFromSupabase, syncCurrentStoreToCloud } from "@/lib/dataStore";
+import { getPositions, savePosition, ensureStoreSyncedFromSupabase, commitToCloud } from "@/lib/dataStore";
 import { isPositionInBranch } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
       branch_ids: Array.isArray(branch_ids) ? branch_ids : (branch_id ? [branch_id] : []),
     });
 
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
 
     return NextResponse.json({ success: true, position: pos }, { status: 201, headers: NO_CACHE_HEADERS });
   } catch (err: any) {

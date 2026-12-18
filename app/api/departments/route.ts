@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminSession } from "@/lib/adminAuth";
-import { getDepartments, saveDepartment, ensureStoreSyncedFromSupabase, syncCurrentStoreToCloud } from "@/lib/dataStore";
+import { getDepartments, saveDepartment, ensureStoreSyncedFromSupabase, commitToCloud } from "@/lib/dataStore";
 import { isDepartmentInBranch } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
       branch_ids: Array.isArray(branch_ids) ? branch_ids : (branch_id ? [branch_id] : []),
     });
 
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
 
     return NextResponse.json({ success: true, department: dept }, { status: 201, headers: NO_CACHE_HEADERS });
   } catch (err: any) {

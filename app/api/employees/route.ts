@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminSession } from "@/lib/adminAuth";
-import { getEmployees, saveEmployee, ensureStoreSyncedFromSupabase, syncCurrentStoreToCloud } from "@/lib/dataStore";
+import { getEmployees, saveEmployee, ensureStoreSyncedFromSupabase, commitToCloud } from "@/lib/dataStore";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
       certificates: Array.isArray(certificates) ? certificates : [],
     });
 
-    await syncCurrentStoreToCloud();
+    await commitToCloud();
 
     return NextResponse.json({ success: true, employee: emp }, { status: 201, headers: NO_CACHE_HEADERS });
   } catch (err: any) {

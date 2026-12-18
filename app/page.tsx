@@ -3,7 +3,7 @@ import { OrgChart } from "@/components/org/OrgChart";
 import { AIRecommendation } from "@/components/org/AIRecommendation";
 import { MissionCarousel } from "@/components/org/MissionCarousel";
 import { Sparkles } from "lucide-react";
-import { getFullOrgStructure, getMission, getLatestOrgAIAnalysis, ensureStoreSyncedFromSupabase, getBranches } from "@/lib/dataStore";
+import { getPublicOrgStructure, getMission, getLatestOrgAIAnalysis, ensureStoreSyncedFromSupabase, getBranches } from "@/lib/dataStore";
 import { checkAdminSession } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
@@ -12,11 +12,12 @@ export const fetchCache = "force-no-store";
 
 export default async function HomePage() {
   await ensureStoreSyncedFromSupabase(false);
-  const departmentsWithData = getFullOrgStructure();
+  const departmentsWithData = getPublicOrgStructure();
   const branches = getBranches();
   const mainMission = getMission();
-  const aiRecommendation = await getLatestOrgAIAnalysis();
   const isAdmin = checkAdminSession();
+  // AI tahlil faqat admin uchun kerak — oddiy foydalanuvchilar uchun umuman chaqirilmaydi
+  const aiRecommendation = isAdmin ? await getLatestOrgAIAnalysis() : null;
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-brand-bg via-[#f7faf9] to-slate-100/70 pb-20">
