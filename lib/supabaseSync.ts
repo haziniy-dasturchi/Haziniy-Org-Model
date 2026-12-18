@@ -5,6 +5,9 @@ const VALID_FALLBACK_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN0a2t5cW9rcGZzcGVqdndreHRxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk3OTIwMzksImV4cCI6MjEwNTM2ODAzOX0.ObXuP-ewibpcJg_rlmseod6cIBIGizbuJo7_FbIo12E";
 
 export let lastSupabaseSyncError: string | null = null;
+export function getLastSupabaseSyncError(): string | null {
+  return lastSupabaseSyncError;
+}
 let isPushing = false;
 let pendingStoreToPush: any = null;
 

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { getCurrentUserProfile, signOutUser } from "@/lib/auth";
-import { Network, LogOut, ShieldCheck, LayoutDashboard, Lock } from "lucide-react";
+import { LogOut, LayoutDashboard, Lock } from "lucide-react";
 
 interface UserProfile {
   id: string;
@@ -81,13 +81,6 @@ export function Navbar() {
           ) : profile && profile.role === "admin" ? (
             /* Admin Logged-In State */
             <div className="flex items-center gap-2 sm:gap-3">
-              <div className="hidden sm:flex items-center gap-2 rounded-full bg-emerald-950/80 border border-brand-accent/40 px-3 py-1 text-xs text-emerald-100 font-medium shadow-sm">
-                <ShieldCheck className="h-3.5 w-3.5 text-brand-accent" />
-                <span className="truncate max-w-[160px] font-semibold">
-                  {profile.full_name || "Muhammad Said Hasan"}
-                </span>
-              </div>
-
               {pathname !== "/admin" && (
                 <Link
                   href="/admin"

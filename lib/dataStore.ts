@@ -9,6 +9,7 @@ import {
 } from "./defaultOrgData";
 import { analyzeOrgStructureWithGemini } from "./geminiOrgAgent";
 import {
+  getLastSupabaseSyncError,
   fetchLatestSnapshotId,
   fetchStoreSnapshotFromSupabase,
   pushStoreSnapshotToSupabase,
@@ -291,7 +292,10 @@ export async function syncCurrentStoreToCloud(): Promise<boolean> {
 export async function commitToCloud(): Promise<void> {
   const ok = await syncCurrentStoreToCloud();
   if (!ok && isVercel) {
-    throw new Error("Ma'lumot bulutga (Supabase) saqlanmadi. Iltimos, qayta urinib ko'ring.");
+    throw new Error(
+      "Ma'lumot bulutga (Supabase) saqlanmadi. Iltimos, qayta urinib ko'ring." +
+        (getLastSupabaseSyncError() ? " [" + getLastSupabaseSyncError() + "]" : "")
+    );
   }
 }
 
