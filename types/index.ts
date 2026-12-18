@@ -166,6 +166,12 @@ export function employeePositionIds(emp: Partial<Employee>): string[] {
   );
 }
 
+/** Umumiy rahbar: "Bosh menejer" / "Bosh direktor" (filial menejerlaridan yuqorida) */
+export function isHeadManagerTitle(title?: string | null): boolean {
+  const t = (title || "").toUpperCase().replace(/[‘’`ʻʼ]/g, "'");
+  return /BOSH\s+(MENEJER|DIREKTOR)|GENERAL\s+MANAGER/.test(t);
+}
+
 export function isManagerTitle(title?: string | null): boolean {
   const t = (title || "").toUpperCase();
   return t.includes("MENEJER") || t.includes("DIREKTOR") || t.includes("MANAGER");

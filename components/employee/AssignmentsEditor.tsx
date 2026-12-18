@@ -62,7 +62,11 @@ export function AssignmentsEditor({ value, onChange, positions, branches }: Prop
           Filial va lavozim <span className="text-rose-500">*</span>
         </label>
         <span className="text-[10px] font-semibold text-slate-500">
-          {rows.length > 1 ? `${new Set(rows.map((r) => r.branch_id)).size} ta filialda` : "Bitta filialda"}
+          {(() => {
+            const n = new Set(rows.map((r) => r.branch_id).filter((b) => b && b !== "all")).size;
+            const hasAll = rows.some((r) => r.branch_id === "all");
+            return [n > 0 ? `${n} ta filialda` : null, hasAll ? "umumiy boshqaruvda" : null].filter(Boolean).join(" + ");
+          })()}
         </span>
       </div>
 
@@ -90,6 +94,7 @@ export function AssignmentsEditor({ value, onChange, positions, branches }: Prop
                     {b.name}
                   </option>
                 ))}
+                <option value="all">Umumiy boshqaruv (barcha filiallar)</option>
               </select>
 
               <button

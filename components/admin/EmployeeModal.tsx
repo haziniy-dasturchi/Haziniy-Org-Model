@@ -61,7 +61,7 @@ export function EmployeeModal({
     const defaultBranch = branches[0]?.id || "";
     if (employee) {
       setFullName(employee.full_name || "");
-      const current = getEmployeeAssignments(employee).filter((a) => a.branch_id !== "all");
+      const current = getEmployeeAssignments(employee);
       setAssignments(current.length > 0 ? current : [{ branch_id: defaultBranch, position_id: employee.position_id }]);
       setPhone(employee.phone || "");
       setPhotoUrl(employee.photo_url || "");

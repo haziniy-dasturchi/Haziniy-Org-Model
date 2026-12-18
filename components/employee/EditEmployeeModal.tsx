@@ -56,7 +56,7 @@ export function EditEmployeeModal({
 
   const [fullName, setFullName] = useState(employee.full_name || "");
   const initialAssignments = (): EmployeeAssignment[] => {
-    const list = getEmployeeAssignments(employee).filter((a) => a.branch_id !== "all");
+    const list = getEmployeeAssignments(employee);
     return list.length > 0 ? list : [{ branch_id: branches[0]?.id || "", position_id: employee.position_id }];
   };
   const [assignments, setAssignments] = useState<EmployeeAssignment[]>(initialAssignments);

@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { Department, Position, Employee, Branch, isManagerTitle } from "@/types";
+import { Department, Position, Employee, Branch, isManagerTitle, isHeadManagerTitle } from "@/types";
 import { OrgEmployeePill } from "./OrgEmployeePill";
 import { PositionGroupDropdown, groupPositionsByTitle } from "./PositionGroupDropdown";
 import {
@@ -172,7 +172,7 @@ export function InteractiveTreeCanvas({
   const allBoshqaruvPositions = boshqaruvDept?.positions || [];
 
   // Tuzilma tepasida har bir filialning menejeri turadi (alohida "Asoschi" bo'g'ini yo'q)
-  const menejerPos: Position & { employees?: Employee[] } = allBoshqaruvPositions.find((p) => isManagerTitle(p.title)) || {
+  const menejerPos: Position & { employees?: Employee[] } = allBoshqaruvPositions.find((p) => isManagerTitle(p.title) && !isHeadManagerTitle(p.title)) || {
     id: "pos-menejer-default",
     department_id: boshqaruvDept?.id || "dept-boshqaruv",
     title: mode === "target" ? "DIREKTOR" : "MENEJER",
@@ -192,13 +192,19 @@ export function InteractiveTreeCanvas({
     else managers.push({ emp, branchIds: ids });
   }
 
+  // Bosh menejer: faqat umumiy ko'rinishda, filial menejerlaridan yuqorida
+  const headPos = allBoshqaruvPositions.find((p) => isHeadManagerTitle(p.title));
+  const headManagers: Employee[] = isBranchFiltered
+    ? []
+    : (headPos?.employees || []).filter((e, i, arr) => arr.findIndex((x) => x.id === e.id) === i);
+
   const branchName = (id: string) => branches.find((b) => b.id === id)?.name || "";
 
-  const renderManagerCard = (emp: Employee, branchIds: string[]) => {
+  const renderManagerCard = (emp: Employee, branchIds: string[], pos: Position = menejerPos, isHead = false) => {
     const visibleBranches = isBranchFiltered ? branchIds.filter((id) => id === selectedBranchId) : branchIds;
     const founded = branches.some((b) => b.founder_employee_id === emp.id && visibleBranches.includes(b.id));
     return (
-      <div key={emp.id} className="group relative">
+      <div key={(isHead ? "head-" : "") + emp.id} className="group relative">
         <Link
           href={`/xodim/${emp.id}`}
           className="flex items-center min-w-[220px] sm:min-w-[240px] max-w-[300px] p-2 sm:p-2.5 rounded-2xl bg-brand-dark text-white shadow-md border border-emerald-900/60 hover:border-brand-accent hover:bg-[#002824] hover:scale-[1.02] transition-all duration-200 cursor-pointer text-left brand-card-hover"
@@ -231,7 +237,7 @@ export function InteractiveTreeCanvas({
             <div className="flex items-center justify-between gap-1">
               <p className="text-[10px] font-black uppercase tracking-wider text-brand-accent truncate leading-tight flex items-center gap-1">
                 <Briefcase className="w-3 h-3 text-brand-accent inline" />
-                {menejerPos.title}
+                {pos.title}
               </p>
               {founded && (
                 <span className="inline-flex items-center gap-0.5 px-1.5 rounded text-[8px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/40">
@@ -243,7 +249,7 @@ export function InteractiveTreeCanvas({
             <p className="text-xs font-bold text-white group-hover:text-emerald-200 transition-colors truncate leading-tight mt-0.5">
               {emp.full_name}
             </p>
-            {!isBranchFiltered && visibleBranches.length > 0 && (
+            {!isHead && !isBranchFiltered && visibleBranches.length > 0 && (
               <p className="text-[9px] text-emerald-200/80 truncate leading-tight mt-0.5">
                 {visibleBranches.map(branchName).filter(Boolean).join(" · ")}
               </p>
@@ -251,15 +257,15 @@ export function InteractiveTreeCanvas({
           </div>
         </Link>
 
-        {menejerPos.yqm_text && (
+        {pos.yqm_text && (
           <div className="absolute top-[calc(100%+10px)] left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none z-50 w-72 sm:w-80 p-3.5 rounded-2xl bg-slate-900/95 backdrop-blur-md text-white shadow-2xl border border-slate-700/90 text-left scale-95 group-hover:scale-100 origin-top">
             <div className="flex items-center gap-1.5 border-b border-slate-700/80 pb-2 mb-2">
               <Briefcase className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300 truncate">{menejerPos.title}</span>
+              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300 truncate">{pos.title}</span>
             </div>
             <div className="text-[11px] leading-relaxed text-slate-200">
               <span className="font-bold block text-[10px] uppercase text-slate-400 mb-0.5">Yakuniy Qiymatli Mahsulot:</span>
-              <p className="whitespace-pre-line text-slate-100">{menejerPos.yqm_text}</p>
+              <p className="whitespace-pre-line text-slate-100">{pos.yqm_text}</p>
             </div>
             <div className="mt-2.5 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400 flex items-center justify-between">
               <span className="truncate">
@@ -411,10 +417,42 @@ export function InteractiveTreeCanvas({
       >
         <div className="w-full min-w-[1300px] max-w-[1550px] px-2 sm:px-3 flex flex-col items-center">
           
+          {/* ================= 0. BOSH MENEJER (faqat umumiy ko'rinishda) ================= */}
+          {headPos && headManagers.length > 0 && (
+            <>
+              <div className="relative z-40 flex flex-wrap items-start justify-center gap-3">
+                {headManagers.map((e) => renderManagerCard(e, [], headPos, true))}
+              </div>
+              <div className="w-0.5 h-5 bg-[#003933]" />
+            </>
+          )}
+
           {/* ================= 1. MENEJER(LAR): har bir filial rahbari ================= */}
-          <div className="relative z-30 flex flex-wrap items-start justify-center gap-3">
+          <div className="relative z-30 flex items-start justify-center">
             {managers.length > 0 ? (
-              managers.map((m) => renderManagerCard(m.emp, m.branchIds))
+              managers.map((m, i) => (
+                <div key={m.emp.id} className="relative flex flex-col items-center px-1.5">
+                  {/* Bosh menejerdan kelgan daraxt chiziqlari */}
+                  {headManagers.length > 0 && managers.length > 1 && (
+                    <div
+                      className="absolute top-0 h-0.5 bg-[#003933]"
+                      style={{ left: i === 0 ? "50%" : 0, right: i === managers.length - 1 ? "50%" : 0 }}
+                    />
+                  )}
+                  {headManagers.length > 0 && <div className="w-0.5 h-4 bg-[#003933]" />}
+                  {renderManagerCard(m.emp, m.branchIds)}
+                  {/* Har bir menejerdan pastga — bo'limlarga tushadigan umumiy chiziqqa */}
+                  {managers.length > 1 && (
+                    <>
+                      <div className="w-0.5 h-4 bg-[#003933]" />
+                      <div
+                        className="absolute bottom-0 h-0.5 bg-[#003933]"
+                        style={{ left: i === 0 ? "50%" : 0, right: i === managers.length - 1 ? "50%" : 0 }}
+                      />
+                    </>
+                  )}
+                </div>
+              ))
             ) : (
               <div className="flex items-center min-w-[220px] sm:min-w-[240px] max-w-[280px] p-2 sm:p-2.5 rounded-2xl bg-white text-slate-700 shadow-sm border border-dashed border-amber-300 select-none text-left">
                 <div className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-400 flex-shrink-0">
