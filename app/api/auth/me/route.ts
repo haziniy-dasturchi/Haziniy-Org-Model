@@ -1,18 +1,13 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { getAdminSession } from "@/lib/adminAuth";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const cookieStore = cookies();
-  const sessionCookie = cookieStore.get("haziniy_admin_session");
-
-  if (!sessionCookie?.value) {
+  const session = getAdminSession();
+  if (!session) {
     return NextResponse.json({ user: null });
   }
-
-  try {
-    const user = JSON.parse(sessionCookie.value);
-    return NextResponse.json({ user });
-  } catch {
-    return NextResponse.json({ user: null });
-  }
+  const { id, full_name, role, phone } = session;
+  return NextResponse.json({ user: { id, full_name, role, phone } });
 }

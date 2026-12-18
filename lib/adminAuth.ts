@@ -1,25 +1,21 @@
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
+import { SESSION_COOKIE, decodeSession, isAdminSession } from "./session";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
-export function checkAdminSession(): boolean {
+export function getAdminSession() {
   try {
-    const cookieStore = cookies();
-    const sessionCookie = cookieStore.get("haziniy_admin_session");
-    if (!sessionCookie || !sessionCookie.value) return false;
-    
-    let raw = sessionCookie.value;
-    try {
-      raw = decodeURIComponent(raw);
-    } catch {}
-
-    const session = JSON.parse(raw);
-    return session && (session.role === "admin" || session.role === "superadmin" || session.id === "admin-muhammad-said-hasan");
+    const session = decodeSession(cookies().get(SESSION_COOKIE)?.value);
+    return isAdminSession(session) ? session : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function checkAdminSession(): boolean {
+  return getAdminSession() !== null;
 }
 
 export function getSupabaseAdmin() {

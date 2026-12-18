@@ -1,6 +1,6 @@
+import { checkAdminSession } from "@/lib/adminAuth";
 import React from "react";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { EmployeeProfileView } from "@/components/employee/EmployeeProfileView";
 import { getEmployeeById, getPositions, getBranches, ensureStoreSyncedFromSupabase } from "@/lib/dataStore";
 import { UserX, ArrowLeft } from "lucide-react";
@@ -16,15 +16,7 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 function checkIsAdmin(): boolean {
-  const cookieStore = cookies();
-  const sessionCookie = cookieStore.get("haziniy_admin_session");
-  if (!sessionCookie || !sessionCookie.value) return false;
-  try {
-    const session = JSON.parse(sessionCookie.value);
-    return session.role === "admin";
-  } catch {
-    return false;
-  }
+  return checkAdminSession();
 }
 
 export default async function EmployeePage({ params }: PageProps) {

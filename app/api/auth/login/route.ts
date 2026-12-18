@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { SESSION_COOKIE, encodeSession } from "@/lib/session";
 
 // Admin ma'lumotlari
 const ADMIN_PHONE = "998889692313";
@@ -26,10 +27,11 @@ export async function POST(request: Request) {
         full_name: "Muhammad Said Hasan",
         role: "admin",
         createdAt: new Date().toISOString(),
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
       };
 
       const cookieStore = cookies();
-      cookieStore.set("haziniy_admin_session", JSON.stringify(sessionData), {
+      cookieStore.set(SESSION_COOKIE, encodeSession(sessionData), {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",

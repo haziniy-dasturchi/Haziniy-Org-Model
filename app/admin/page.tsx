@@ -1,6 +1,6 @@
+import { checkAdminSession } from "@/lib/adminAuth";
 import React from "react";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
 import { AdminDashboardClient } from "@/components/admin/AdminDashboardClient";
 import { ToastProvider } from "@/components/admin/ToastContext";
 import {
@@ -16,16 +16,8 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-function checkAdmin() {
-  const cookieStore = cookies();
-  const sessionCookie = cookieStore.get("haziniy_admin_session");
-  if (!sessionCookie?.value) return false;
-  try {
-    const session = JSON.parse(sessionCookie.value);
-    return session.role === "admin";
-  } catch {
-    return false;
-  }
+function checkAdmin(): boolean {
+  return checkAdminSession();
 }
 
 export default async function AdminPage() {
