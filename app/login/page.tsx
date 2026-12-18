@@ -3,8 +3,8 @@
 import React, { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { signInWithPhone } from "@/lib/auth";
-import { Lock, Phone, Eye, EyeOff, AlertCircle, ArrowLeft, ShieldCheck, Loader2 } from "lucide-react";
+import { signIn } from "@/lib/auth";
+import { Lock, User, Eye, EyeOff, AlertCircle, ArrowLeft, ShieldCheck, Loader2 } from "lucide-react";
 
 function LoginForm() {
   const router = useRouter();
@@ -12,7 +12,7 @@ function LoginForm() {
   const redirectPath = searchParams.get("redirect") || "/admin";
   const errorParam = searchParams.get("error");
 
-  const [phone, setPhone] = useState("+998");
+  const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -20,23 +20,12 @@ function LoginForm() {
     errorParam === "unauthorized" ? "Sizda admin huquqi mavjud emas." : null
   );
 
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const rawValue = e.target.value;
-    const digits = rawValue.replace(/\D/g, "");
-    if (!digits) {
-      setPhone("+998");
-      return;
-    }
-    setPhone(rawValue);
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    const digitsOnly = phone.replace(/\D/g, "");
-    if (digitsOnly.length < 9) {
-      setErrorMessage("Iltimos, to'liq telefon raqamini kiriting.");
+    if (!login.trim()) {
+      setErrorMessage("Iltimos, loginingizni kiriting.");
       return;
     }
 
@@ -48,11 +37,11 @@ function LoginForm() {
     setLoading(true);
 
     try {
-      const { data, error } = await signInWithPhone(phone, password);
+      const { data, error } = await signIn(login.trim(), password);
 
       if (error) {
         if (error.message.includes("Invalid login credentials")) {
-          setErrorMessage("Telefon raqam yoki parol noto'g'ri kiritildi.");
+          setErrorMessage("Login yoki parol noto'g'ri kiritildi.");
         } else {
           setErrorMessage(error.message || "Tizimga kirishda xatolik yuz berdi.");
         }
@@ -111,21 +100,28 @@ function LoginForm() {
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Phone Input */}
+          {/* Login Input */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Telefon raqam
+            <label htmlFor="login" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Login
             </label>
             <div className="relative">
               <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                <Phone className="h-4 w-4" />
+                <User className="h-4 w-4" />
               </div>
               <input
-                type="tel"
+                id="login"
+                name="username"
+                type="text"
                 required
-                value={phone}
-                onChange={handlePhoneChange}
-                placeholder="+998 88 969 23 13"
+                autoFocus
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={login}
+                onChange={(e) => setLogin(e.target.value)}
+                placeholder="admin"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-4 py-2.5 text-sm text-brand-dark placeholder-slate-400 transition focus:border-brand-accent focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-accent/20"
               />
             </div>
@@ -133,7 +129,7 @@ function LoginForm() {
 
           {/* Password Input */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="password" className="block text-xs font-semibold text-slate-700 mb-1.5">
               Parol
             </label>
             <div className="relative">
@@ -141,8 +137,11 @@ function LoginForm() {
                 <Lock className="h-4 w-4" />
               </div>
               <input
+                id="password"
+                name="password"
                 type={showPassword ? "text" : "password"}
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -150,6 +149,7 @@ function LoginForm() {
               />
               <button
                 type="button"
+                aria-label={showPassword ? "Parolni yashirish" : "Parolni ko'rsatish"}
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-slate-600 transition"
               >

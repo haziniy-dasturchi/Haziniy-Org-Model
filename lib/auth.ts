@@ -28,14 +28,15 @@ export function formatPhoneDisplay(value: string): string {
 /**
  * Telefon raqam va parol orqali tizimga kirish
  */
-export async function signInWithPhone(phone: string, password: string) {
+/** Login (yoki telefon raqam) va parol bilan kirish */
+export async function signIn(login: string, password: string) {
   try {
     const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ phone, password }),
+      body: JSON.stringify({ login, password }),
     });
 
     const result = await res.json();
@@ -49,6 +50,8 @@ export async function signInWithPhone(phone: string, password: string) {
     return { error: new Error(err.message || "Tarmoqda xatolik yuz berdi") };
   }
 }
+
+export const signInWithPhone = signIn;
 
 /**
  * Tizimdan chiqish

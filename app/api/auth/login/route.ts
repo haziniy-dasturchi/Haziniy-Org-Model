@@ -4,14 +4,16 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE, encodeSession, getSessionSecret } from "@/lib/session";
 
 // Admin ma'lumotlari faqat muhit o'zgaruvchilaridan olinadi (Vercel → Settings → Environment Variables):
-//   ADMIN_PHONE    — masalan 998901234567 (faqat raqamlar)
-//   ADMIN_PASSWORD — admin paroli
+//   ADMIN_LOGIN    — oddiy login, masalan "admin" (katta-kichik harf farqi yo'q)
+//   ADMIN_PASSWORD — admin paroli (kamida 8 belgi)
 //   SESSION_SECRET — kamida 32 belgili tasodifiy matn
+//   ADMIN_PHONE    — ixtiyoriy: login o'rniga telefon raqam bilan ham kirish uchun
 function adminConfig() {
+  const login = (process.env.ADMIN_LOGIN || "").trim().toLowerCase();
   const phone = (process.env.ADMIN_PHONE || "").replace(/\D/g, "");
   const password = process.env.ADMIN_PASSWORD || "";
-  if (!phone || password.length < 8 || !getSessionSecret()) return null;
-  return { phone, password };
+  if ((!login && !phone) || password.length < 8 || !getSessionSecret()) return null;
+  return { login, phone, password };
 }
 
 /** Vaqtga bog'liq hujumlarga chidamli taqqoslash */
@@ -23,11 +25,13 @@ function safeEqual(a: string, b: string): boolean {
 
 export async function POST(request: Request) {
   try {
-    const { phone, password } = await request.json();
+    const body = await request.json();
+    const login = String(body.login ?? body.phone ?? "").trim();
+    const password = body.password;
 
-    if (!phone || !password) {
+    if (!login || !password) {
       return NextResponse.json(
-        { error: "Telefon raqam va parolni kiriting" },
+        { error: "Login va parolni kiriting" },
         { status: 400 }
       );
     }
@@ -35,19 +39,20 @@ export async function POST(request: Request) {
     const config = adminConfig();
     if (!config) {
       return NextResponse.json(
-        { error: "Admin kirishi serverda sozlanmagan (ADMIN_PHONE, ADMIN_PASSWORD, SESSION_SECRET)" },
+        { error: "Admin kirishi serverda sozlanmagan (ADMIN_LOGIN, ADMIN_PASSWORD, SESSION_SECRET)" },
         { status: 503 }
       );
     }
 
-    const digitsOnly = String(phone).replace(/\D/g, "");
-    const phoneOk = safeEqual(digitsOnly, config.phone);
+    // Login bo'yicha (katta-kichik harf farqsiz) yoki telefon raqam bo'yicha
+    const loginOk = config.login ? safeEqual(login.toLowerCase(), config.login) : false;
+    const digits = login.replace(/\D/g, "");
+    const phoneOk = config.phone && digits.length >= 9 ? safeEqual(digits, config.phone) : false;
     const passOk = safeEqual(String(password), config.password);
 
-    if (phoneOk && passOk) {
+    if ((loginOk || phoneOk) && passOk) {
       const sessionData = {
         id: "admin",
-        phone: "+" + config.phone,
         full_name: "Admin",
         role: "admin",
         createdAt: new Date().toISOString(),
@@ -70,7 +75,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
-      { error: "Telefon raqam yoki parol noto'g'ri kiritildi" },
+      { error: "Login yoki parol noto'g'ri kiritildi" },
       { status: 401 }
     );
   } catch {
