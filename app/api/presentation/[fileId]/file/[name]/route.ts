@@ -11,8 +11,15 @@ export async function GET(_request: Request, { params }: { params: { fileId: str
   if (!isValidFileId(fileId)) return new Response("Not found", { status: 404 });
 
   await ensureStoreSyncedFromSupabase(false);
-  const p = readStore().employees.find((e) => e.presentation?.file_id === fileId)?.presentation;
-  if (!p) return new Response("Not found", { status: 404 });
+  const find = () => readStore().employees.find((e) => e.presentation?.file_id === fileId)?.presentation;
+  let found = find();
+  if (!found) {
+    // Eskirgan store — bir marta yangilab ko'ramiz
+    await ensureStoreSyncedFromSupabase(true);
+    found = find();
+  }
+  if (!found) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+  const p = found;
 
   let i = 0;
   const stream = new ReadableStream<Uint8Array>({

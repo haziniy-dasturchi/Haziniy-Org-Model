@@ -10,7 +10,9 @@ import {
   detectPresentationKind,
   isValidFileId,
   newPresentationFileId,
+  retirePresentation,
   saveChunk,
+  splitExpiredRetired,
 } from "@/lib/presentationFiles";
 import { PresentationFile } from "@/types";
 
@@ -25,6 +27,15 @@ function deny() {
 
 function employeeExists(id: string): boolean {
   return readStore().employees.some((e) => e.id === id);
+}
+
+/** Eski faylni iste'fodagi ro'yxatga qo'shadi va muddati o'tganlarini qaytaradi (o'chirish uchun). */
+function rotateRetired(store: ReturnType<typeof readStore>, old: PresentationFile | null) {
+  let list = store.retiredPresentations;
+  if (old) list = retirePresentation(list, old.file_id, old.chunks);
+  const [keep, expired] = splitExpiredRetired(list);
+  store.retiredPresentations = keep;
+  return expired;
 }
 
 /**
@@ -102,10 +113,12 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
       uploaded_at: new Date().toISOString(),
     };
     store.employees[idx] = { ...store.employees[idx], presentation };
+    // Yangi fayl to'liq yozilgan va tekshirilgan — endi havolani almashtiramiz. Eski fayl
+    // darhol o'chirilmaydi: sahifani oldin ochganlar uni yana bir necha soat ola oladi.
+    const expired = rotateRetired(store, old && old.file_id !== fileId ? old : null);
     writeStore(store);
     await commitToCloud();
-
-    if (old && old.file_id !== fileId) await deletePresentationFile(old.file_id, old.chunks);
+    for (const r of expired) await deletePresentationFile(r.file_id, r.chunks);
     return NextResponse.json({ success: true, presentation }, { headers: NO_CACHE });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE });
@@ -124,9 +137,12 @@ export async function DELETE(_request: NextRequest, { params }: { params: { id: 
     }
     const old = store.employees[idx].presentation;
     store.employees[idx] = { ...store.employees[idx], presentation: null };
+    const expired = rotateRetired(store, null);
     writeStore(store);
     await commitToCloud();
+    // O'chirish so'ralgan fayl darhol o'chadi (u endi hech kimga ko'rsatilmasligi kerak)
     if (old) await deletePresentationFile(old.file_id, old.chunks);
+    for (const r of expired) await deletePresentationFile(r.file_id, r.chunks);
     return NextResponse.json({ success: true }, { headers: NO_CACHE });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE });

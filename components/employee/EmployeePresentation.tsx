@@ -36,14 +36,58 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-async function fetchPresentationBytes(p: PresentationFile): Promise<Uint8Array> {
-  const parts = await Promise.all(
-    Array.from({ length: p.chunks }, async (_, i) => {
-      const res = await fetch(`/api/presentation/${p.file_id}/${i}`);
-      if (!res.ok) throw new Error(`Taqdimotni yuklab bo'lmadi (${res.status})`);
-      return new Uint8Array(await res.arrayBuffer());
-    })
-  );
+const LOAD_CONCURRENCY = 2; // bir vaqtda ko'pi bilan 2 ta bo'lak
+const RETRY_DELAYS_MS = [1000, 2000, 4000]; // 500/404/timeout bo'lsa 3 martagacha qayta urinish
+const CHUNK_TIMEOUT_MS = 45000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchChunk(fileId: string, index: number, signal: AbortSignal): Promise<Uint8Array> {
+  let lastErr = "";
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    if (signal.aborted) throw new DOMException("aborted", "AbortError");
+    if (attempt > 0) await sleep(RETRY_DELAYS_MS[attempt - 1]);
+    const ctrl = new AbortController();
+    const onAbort = () => ctrl.abort();
+    signal.addEventListener("abort", onAbort);
+    const timer = setTimeout(() => ctrl.abort(), CHUNK_TIMEOUT_MS);
+    try {
+      // Qayta urinishda brauzer keshidagi xato javobni chetlab o'tamiz
+      const res = await fetch(`/api/presentation/${fileId}/${index}`, {
+        signal: ctrl.signal,
+        cache: attempt > 0 ? "reload" : "default",
+      });
+      if (res.ok) return new Uint8Array(await res.arrayBuffer());
+      lastErr = `HTTP ${res.status}`;
+      // Faqat vaqtinchalik xatolarda qayta urinamiz
+      if (![404, 408, 429, 500, 502, 503, 504].includes(res.status)) break;
+    } catch (e: any) {
+      if (signal.aborted) throw e;
+      lastErr = ctrl.signal.aborted ? "vaqt tugadi" : e?.message || "tarmoq xatosi";
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+  throw new Error(`${index + 1}-bo'lakni yuklab bo'lmadi (${lastErr})`);
+}
+
+async function fetchPresentationBytes(
+  p: PresentationFile,
+  signal: AbortSignal,
+  onProgress: (done: number) => void
+): Promise<Uint8Array> {
+  const parts: Uint8Array[] = new Array(p.chunks);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < p.chunks) {
+      const i = next++;
+      parts[i] = await fetchChunk(p.file_id, i, signal);
+      onProgress(++done);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LOAD_CONCURRENCY, p.chunks) }, worker));
   const out = new Uint8Array(parts.reduce((s, x) => s + x.length, 0));
   let off = 0;
   for (const part of parts) {
@@ -57,6 +101,9 @@ export function EmployeePresentation({ employeeId, presentation, isAdmin, readOn
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadedChunks, setLoadedChunks] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -82,24 +129,25 @@ export function EmployeePresentation({ employeeId, presentation, isAdmin, readOn
   // Taqdimot faylini yuklab olish (Office ko'ruvchisi o'zi yuklaydi)
   useEffect(() => {
     setBytes(null);
-    setError(null);
+    setLoadError(null);
+    setLoadedChunks(0);
     if (!presentation || publicHost === null || useOffice) return;
-    let cancelled = false;
+    const ctrl = new AbortController();
     setLoading(true);
-    fetchPresentationBytes(presentation)
+    fetchPresentationBytes(presentation, ctrl.signal, (n) => {
+      if (!ctrl.signal.aborted) setLoadedChunks(n);
+    })
       .then((b) => {
-        if (!cancelled) setBytes(b);
+        if (!ctrl.signal.aborted) setBytes(b);
       })
       .catch((e) => {
-        if (!cancelled) setError(e.message);
+        if (!ctrl.signal.aborted) setLoadError(e.message);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!ctrl.signal.aborted) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [presentation?.file_id, publicHost, useOffice]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => ctrl.abort();
+  }, [presentation?.file_id, publicHost, useOffice, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Yuklab olish / PDF uchun blob URL
   useEffect(() => {
@@ -180,14 +228,20 @@ export function EmployeePresentation({ employeeId, presentation, isAdmin, readOn
         const blob = file.slice(i * chunkSize, Math.min(file.size, (i + 1) * chunkSize));
         let ok = false;
         let lastErr = "";
-        for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-          const res = await fetch(`/api/employees/${employeeId}/presentation?file=${start.file_id}&index=${i}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/octet-stream" },
-            body: blob,
-          });
-          ok = res.ok;
-          if (!ok) lastErr = (await res.json().catch(() => ({}))).error || `HTTP ${res.status}`;
+        for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length && !ok; attempt++) {
+          if (attempt > 0) await sleep(RETRY_DELAYS_MS[attempt - 1]);
+          try {
+            const res = await fetch(`/api/employees/${employeeId}/presentation?file=${start.file_id}&index=${i}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/octet-stream" },
+              body: blob,
+            });
+            ok = res.ok;
+            if (!ok) lastErr = (await res.json().catch(() => ({}))).error || `HTTP ${res.status}`;
+            if (res.status === 403 || res.status === 400) break;
+          } catch (e: any) {
+            lastErr = e?.message || "tarmoq xatosi";
+          }
         }
         if (!ok) throw new Error(lastErr);
         setUploadPct(Math.round(((i + 1) / chunks) * 100));
@@ -303,7 +357,7 @@ export function EmployeePresentation({ employeeId, presentation, isAdmin, readOn
         <div className="rounded-2xl border border-emerald-900/10 bg-emerald-50/40 p-4 space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-brand-dark">
             <Loader2 className="w-4 h-4 animate-spin text-brand-accent" />
-            Yuklanmoqda... {uploadPct}%
+            Yuklanmoqda… {uploadPct}%
           </div>
           <div className="h-2 rounded-full bg-emerald-900/10 overflow-hidden">
             <div className="h-full bg-brand-accent transition-all" style={{ width: `${uploadPct}%` }} />
@@ -344,9 +398,33 @@ export function EmployeePresentation({ employeeId, presentation, isAdmin, readOn
           } ${!isFullscreen && (presentation.kind !== "pptx" || useOffice) ? "aspect-[16/10]" : ""}`}
         >
           {loading && (
-            <div className="absolute inset-0 flex items-center justify-center gap-2 text-xs font-bold text-white/80 min-h-[240px]">
-              <Loader2 className="w-5 h-5 animate-spin text-brand-accent" />
-              Taqdimot yuklanmoqda...
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-xs font-bold text-white/80 min-h-[240px] px-6">
+              <div className="flex items-center gap-2">
+                <Loader2 className="w-5 h-5 animate-spin text-brand-accent" />
+                Yuklanmoqda… {loadedChunks}/{presentation.chunks}
+              </div>
+              <div className="w-full max-w-xs h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-brand-accent transition-all"
+                  style={{ width: `${Math.round((loadedChunks / Math.max(1, presentation.chunks)) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {loadError && !loading && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center text-xs text-white/80 min-h-[240px] px-6">
+              <AlertTriangle className="w-6 h-6 text-amber-400" />
+              <div className="font-bold">Taqdimotni yuklab bo&apos;lmadi</div>
+              <div className="text-white/60">{loadError}</div>
+              <button
+                type="button"
+                onClick={() => setReloadKey((k) => k + 1)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-accent hover:opacity-90 text-brand-dark text-xs font-bold transition cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Qayta urinish
+              </button>
             </div>
           )}
 

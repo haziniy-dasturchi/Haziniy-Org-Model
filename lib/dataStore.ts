@@ -60,6 +60,9 @@ interface OrgStoreSchema {
   // Ishdan bo'shagan / o'chirilgan xodimlar. Alohida ro'yxatda turadi, shuning uchun
   // org struktura, hisoblar va AI tahlil ularni avtomatik ravishda hisobga olmaydi.
   archivedEmployees?: Employee[];
+  // Almashtirilgan taqdimot fayllari: eski sahifani ochib turganlar 404 olmasligi uchun
+  // bir muddat saqlanadi, keyin o'chiriladi (lib/presentationFiles.ts)
+  retiredPresentations?: { file_id: string; chunks: number; retired_at: string }[];
   branches: Branch[];
   mission: string;
   orgAnalysis?: OrgStructureAnalysis;
