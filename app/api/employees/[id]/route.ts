@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminSession } from "@/lib/adminAuth";
-import { getEmployeeById, saveEmployee, deleteEmployee, ensureStoreSyncedFromSupabase, commitToCloud } from "@/lib/dataStore";
+import { getEmployeeById, saveEmployee, archiveEmployee, purgeArchivedEmployee, ensureStoreSyncedFromSupabase, commitToCloud } from "@/lib/dataStore";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -88,10 +88,24 @@ export async function DELETE(
       return NextResponse.json({ error: "Faqat admin uchun ruxsat berilgan" }, { status: 403, headers: NO_CACHE_HEADERS });
     }
 
-    await ensureStoreSyncedFromSupabase(false);
-    deleteEmployee(params.id);
+    await ensureStoreSyncedFromSupabase(true);
+    const permanent = new URL(request.url).searchParams.get("permanent") === "1";
+
+    if (permanent) {
+      // Butunlay o'chirish faqat arxivdagi xodim uchun ruxsat etiladi
+      if (!purgeArchivedEmployee(params.id)) {
+        return NextResponse.json({ error: "Arxivda bunday xodim topilmadi" }, { status: 404, headers: NO_CACHE_HEADERS });
+      }
+      await commitToCloud();
+      return NextResponse.json({ success: true, purged: true }, { headers: NO_CACHE_HEADERS });
+    }
+
+    const archived = archiveEmployee(params.id);
+    if (!archived) {
+      return NextResponse.json({ error: "Xodim topilmadi" }, { status: 404, headers: NO_CACHE_HEADERS });
+    }
     await commitToCloud();
-    return NextResponse.json({ success: true }, { headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ success: true, archived: true, employee: archived }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
   }

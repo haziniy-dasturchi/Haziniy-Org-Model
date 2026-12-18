@@ -57,6 +57,9 @@ interface OrgStoreSchema {
   departments: Department[];
   positions: (Position & { department_id?: string })[];
   employees: Employee[];
+  // Ishdan bo'shagan / o'chirilgan xodimlar. Alohida ro'yxatda turadi, shuning uchun
+  // org struktura, hisoblar va AI tahlil ularni avtomatik ravishda hisobga olmaydi.
+  archivedEmployees?: Employee[];
   branches: Branch[];
   mission: string;
   orgAnalysis?: OrgStructureAnalysis;
@@ -592,9 +595,63 @@ export function saveEmployee(data: Partial<Employee>): Employee {
   return updatedEmp;
 }
 
+/**
+ * "O'chirish" endi xodimni arxivga o'tkazadi — barcha ma'lumotlari (rasm, sertifikatlar,
+ * rezyume) saqlanib qoladi va istalgan vaqtda tiklash mumkin.
+ */
 export function deleteEmployee(id: string): boolean {
+  return archiveEmployee(id) !== null;
+}
+
+export function archiveEmployee(id: string): Employee | null {
   const store = readStore();
+  const emp = store.employees.find((e) => e.id === id);
+  if (!emp) return null;
+  const pos = emp.position_id ? store.positions.find((p) => p.id === emp.position_id) : undefined;
+  const archived: Employee = {
+    ...emp,
+    archived_at: new Date().toISOString(),
+    archived_position_title: pos?.title || emp.archived_position_title || null,
+  };
   store.employees = store.employees.filter((e) => e.id !== id);
+  store.archivedEmployees = [archived, ...(store.archivedEmployees || []).filter((e) => e.id !== id)];
+  writeStore(store);
+  return archived;
+}
+
+export function getArchivedEmployees(): Employee[] {
+  const store = readStore();
+  return [...(store.archivedEmployees || [])].sort((a, b) =>
+    String(b.archived_at || "").localeCompare(String(a.archived_at || ""))
+  );
+}
+
+export function getArchivedEmployeeById(id: string): Employee | null {
+  const store = readStore();
+  return (store.archivedEmployees || []).find((e) => e.id === id) || null;
+}
+
+/** Arxivdan qaytarish. Avvalgi lavozimi o'chirilgan bo'lsa, lavozimsiz qaytadi. */
+export function restoreEmployee(id: string): Employee | null {
+  const store = readStore();
+  const emp = (store.archivedEmployees || []).find((e) => e.id === id);
+  if (!emp) return null;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { archived_at, archived_position_title, ...rest } = emp;
+  const positionExists = rest.position_id ? store.positions.some((p) => p.id === rest.position_id) : false;
+  const restored: Employee = { ...rest, position_id: positionExists ? rest.position_id : null };
+  store.archivedEmployees = (store.archivedEmployees || []).filter((e) => e.id !== id);
+  store.employees = [...store.employees.filter((e) => e.id !== id), restored];
+  writeStore(store);
+  return restored;
+}
+
+/** Faqat arxivdagi xodimni butunlay o'chirish (qaytarib bo'lmaydi). */
+export function purgeArchivedEmployee(id: string): boolean {
+  const store = readStore();
+  const before = (store.archivedEmployees || []).length;
+  store.archivedEmployees = (store.archivedEmployees || []).filter((e) => e.id !== id);
+  if (store.archivedEmployees.length === before) return false;
   writeStore(store);
   return true;
 }

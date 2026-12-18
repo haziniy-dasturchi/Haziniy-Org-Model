@@ -12,6 +12,8 @@ let isPushing = false;
 let pendingStoreToPush: any = null;
 
 export function getSyncSupabaseClient(forceFallback = false) {
+  // Local testing without touching the production database
+  if (process.env.DISABLE_SUPABASE_SYNC === "1") return null;
   const url = forceFallback
     ? VALID_FALLBACK_URL
     : process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || VALID_FALLBACK_URL;
@@ -203,7 +205,7 @@ export async function pushStoreSnapshotToSupabase(store: any): Promise<string | 
     lastSupabaseSyncError = null;
     const insertedId = inserted && inserted.id != null ? String(inserted.id) : "unknown";
 
-    // Asynchronous lightweight cleanup: keep latest 3 snapshots
+    // Asynchronous lightweight cleanup: keep latest 10 snapshots
     try {
       const client = getSyncSupabaseClient() || getSyncSupabaseClient(true);
       if (client) {
@@ -211,10 +213,11 @@ export async function pushStoreSnapshotToSupabase(store: any): Promise<string | 
           .from("ai_recommendations")
           .select("id, created_at")
           .order("created_at", { ascending: false })
-          .limit(10);
+          .limit(40);
 
-        if (allRows && (allRows as any[]).length > 3) {
-          const idsToDelete = (allRows as any[]).slice(3).map((r: any) => r.id);
+        // Keep the latest 10 snapshots (~25MB) so accidental changes can be recovered
+        if (allRows && (allRows as any[]).length > 10) {
+          const idsToDelete = (allRows as any[]).slice(10).map((r: any) => r.id);
           await (client as any).from("ai_recommendations").delete().in("id", idsToDelete);
         }
       }

@@ -2,8 +2,8 @@ import { checkAdminSession } from "@/lib/adminAuth";
 import React from "react";
 import Link from "next/link";
 import { EmployeeProfileView } from "@/components/employee/EmployeeProfileView";
-import { getEmployeeById, getPositions, getBranches, ensureStoreSyncedFromSupabase } from "@/lib/dataStore";
-import { UserX, ArrowLeft } from "lucide-react";
+import { getEmployeeById, getArchivedEmployeeById, getPositions, getBranches, ensureStoreSyncedFromSupabase } from "@/lib/dataStore";
+import { UserX, ArrowLeft, Archive } from "lucide-react";
 
 interface PageProps {
   params: {
@@ -22,7 +22,15 @@ function checkIsAdmin(): boolean {
 export default async function EmployeePage({ params }: PageProps) {
   await ensureStoreSyncedFromSupabase(false);
   const isAdmin = checkIsAdmin();
-  const employeeData = getEmployeeById(params.id);
+  // Arxivdagi (ishdan bo'shagan) xodim profili faqat adminga, faqat ko'rish rejimida ochiladi
+  const archivedEmp = isAdmin && !getEmployeeById(params.id) ? getArchivedEmployeeById(params.id) : null;
+  const employeeData = archivedEmp
+    ? (() => {
+        const pos = getPositions().find((p) => p.id === archivedEmp.position_id);
+        const branch = getBranches().find((b) => b.id === archivedEmp.branch_id) || null;
+        return { ...archivedEmp, position: pos, branch };
+      })()
+    : getEmployeeById(params.id);
   const allPositions = getPositions();
   const allBranches = getBranches();
 
@@ -63,11 +71,24 @@ export default async function EmployeePage({ params }: PageProps) {
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-brand-bg via-[#f0f6f4] to-brand-bg pb-20">
+      {archivedEmp && (
+        <div className="mx-auto max-w-5xl px-4 pt-6">
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
+            <Archive className="h-5 w-5 shrink-0 text-amber-600" />
+            <div className="text-sm">
+              <span className="font-bold">Arxivdagi xodim.</span>{" "}
+              {archivedEmp.archived_position_title ? `Oxirgi lavozimi: ${archivedEmp.archived_position_title}. ` : ""}
+              Arxivga o&apos;tkazilgan: {new Date(archivedEmp.archived_at || "").toLocaleDateString("uz-UZ")}. Profil faqat ko&apos;rish
+              rejimida — qayta tiklash uchun Boshqaruv paneli → Xodimlar → Arxiv.
+            </div>
+          </div>
+        </div>
+      )}
       <EmployeeProfileView
         employee={employeeData as any}
         positions={allPositions}
         branches={allBranches}
-        isAdmin={isAdmin}
+        isAdmin={isAdmin && !archivedEmp}
       />
     </main>
   );

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { Plus, Edit, Trash2, Users, Search, ExternalLink, Phone, Calendar, Building2, Check } from "lucide-react";
+import { Plus, Edit, Trash2, Users, Search, ExternalLink, Phone, Calendar, Building2, Check, Archive, RotateCcw } from "lucide-react";
 import { Employee, Position, Department, Branch, isEmployeeInBranch } from "@/types";
 import { EmployeeModal } from "./EmployeeModal";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
@@ -60,6 +60,70 @@ export function EmployeesTab({
 
   const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Arxiv (ishdan bo'shagan xodimlar)
+  const [view, setView] = useState<"active" | "archive">("active");
+  const [archived, setArchived] = useState<Employee[]>([]);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveBusyId, setArchiveBusyId] = useState<string | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<Employee | null>(null);
+
+  const loadArchive = async () => {
+    try {
+      setArchiveLoading(true);
+      const res = await fetch("/api/employees/archive", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || "Arxivni yuklab bo'lmadi");
+      setArchived(data.employees || []);
+    } catch (err: any) {
+      showToast(err.message, "error");
+    } finally {
+      setArchiveLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadArchive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleRestore = async (emp: Employee) => {
+    try {
+      setArchiveBusyId(emp.id);
+      const res = await fetch(`/api/employees/${emp.id}/restore`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || "Qaytarib bo'lmadi");
+      setArchived((prev) => prev.filter((e) => e.id !== emp.id));
+      if (data.employee && onEmployeeSaved) onEmployeeSaved(data.employee);
+      showToast(
+        data.employee?.position_id
+          ? `${emp.full_name} xodimlar ro'yxatiga qaytarildi`
+          : `${emp.full_name} qaytarildi — avvalgi lavozimi mavjud emas, lavozim belgilang`
+      );
+      onRefresh().catch(console.error);
+    } catch (err: any) {
+      showToast(err.message, "error");
+    } finally {
+      setArchiveBusyId(null);
+    }
+  };
+
+  const handlePurge = async () => {
+    if (!purgeTarget) return;
+    try {
+      setIsDeleting(true);
+      const res = await fetch(`/api/employees/${purgeTarget.id}?permanent=1`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || "O'chirib bo'lmadi");
+      setArchived((prev) => prev.filter((e) => e.id !== purgeTarget.id));
+      showToast(`${purgeTarget.full_name} arxivdan butunlay o'chirildi`);
+      setPurgeTarget(null);
+    } catch (err: any) {
+      showToast(err.message, "error");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   // Filial bo'yicha saralash
   const branchFiltered = activeBranch === "all"
@@ -127,8 +191,11 @@ export function EmployeesTab({
       if (onEmployeeDeleted) {
         onEmployeeDeleted(deleteTarget.id);
       }
+      if (resData.employee) {
+        setArchived((prev) => [resData.employee, ...prev.filter((e) => e.id !== deleteTarget.id)]);
+      }
 
-      showToast("Xodim muvaffaqiyatli o'chirildi!");
+      showToast(`${deleteTarget.full_name} arxivga o'tkazildi. Ma'lumotlari saqlanib qoldi.`);
       setDeleteTarget(null);
       onRefresh().catch(console.error);
     } catch (err: any) {
@@ -162,6 +229,107 @@ export function EmployeesTab({
         </button>
       </div>
 
+      {/* Faol / Arxiv almashtirgich */}
+      <div className="flex items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200/90 shadow-2xs w-fit">
+        <button
+          type="button"
+          onClick={() => setView("active")}
+          className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            view === "active" ? "bg-brand-dark text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          Faol xodimlar ({employees.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setView("archive");
+            loadArchive();
+          }}
+          className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            view === "archive" ? "bg-amber-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Archive className="w-3.5 h-3.5" />
+          Arxiv ({archived.length})
+        </button>
+      </div>
+
+      {view === "archive" ? (
+        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 bg-amber-50/60">
+            <p className="text-sm font-bold text-amber-900">Ishdan bo&apos;shagan xodimlar arxivi</p>
+            <p className="text-xs text-amber-800/80 mt-0.5">
+              O&apos;chirilgan xodimlarning barcha ma&apos;lumotlari (rasm, sertifikatlar, rezyume) shu yerda saqlanadi. Ular org
+              strukturada ko&apos;rinmaydi.
+            </p>
+          </div>
+          {archiveLoading && archived.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">Yuklanmoqda...</div>
+          ) : archived.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">Arxiv bo&apos;sh</div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {archived.map((emp) => (
+                <li key={emp.id} className="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-4">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    {emp.photo_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={emp.photo_url}
+                        alt={emp.full_name}
+                        loading="lazy"
+                        className="w-11 h-11 rounded-2xl object-cover grayscale border border-slate-200"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center text-xs font-bold">
+                        {getInitials(emp.full_name)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-800 truncate">{emp.full_name}</p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {emp.archived_position_title || "Lavozim ko'rsatilmagan"}
+                        {emp.subject ? ` · ${emp.subject}` : ""}
+                        {emp.archived_at ? ` · Arxivga: ${new Date(emp.archived_at).toLocaleDateString("uz-UZ")}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Link
+                      href={`/xodim/${emp.id}`}
+                      target="_blank"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Profil
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={archiveBusyId === emp.id}
+                      onClick={() => handleRestore(emp)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {archiveBusyId === emp.id ? "Qaytarilmoqda..." : "Qaytarish"}
+                    </button>
+                    <button
+                      type="button"
+                      title="Arxivdan butunlay o'chirish"
+                      onClick={() => setPurgeTarget(emp)}
+                      className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+      <>
       {/* Branch Filter Pills */}
       <div className="flex flex-wrap items-center gap-2 bg-white p-2.5 sm:p-3 rounded-2xl border border-slate-200/90 shadow-2xs">
         <span className="text-xs font-bold text-slate-500 uppercase tracking-wider pl-2 pr-1 flex items-center gap-1.5">
@@ -379,7 +547,7 @@ export function EmployeesTab({
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(emp)}
-                            title="O'chirish"
+                            title="Arxivga o'tkazish"
                             className="p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -401,6 +569,9 @@ export function EmployeesTab({
         </div>
       </div>
 
+      </>
+      )}
+
       {/* Add / Edit Modal */}
       <EmployeeModal
         isOpen={isModalOpen}
@@ -416,8 +587,22 @@ export function EmployeesTab({
         isOpen={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        title={deleteTarget ? `"${deleteTarget.full_name}" profilini o'chirish` : ""}
-        description="Xodim ma'lumotlari bazadan butunlay o'chiriladi. Davom ettirasizmi?"
+        title={deleteTarget ? `"${deleteTarget.full_name}" arxivga o'tkazilsinmi?` : ""}
+        description="Xodim org strukturadan olib tashlanadi, lekin barcha ma'lumotlari (rasm, sertifikatlar, rezyume) arxivda saqlanib qoladi. Istalgan vaqtda qaytarish mumkin."
+        isDeleting={isDeleting}
+        heading="Arxivga o'tkazish"
+        confirmLabel="Ha, arxivga o'tkazilsin"
+        busyLabel="Arxivlanmoqda..."
+        tone="warning"
+      />
+
+      {/* Permanent delete from archive */}
+      <DeleteConfirmModal
+        isOpen={!!purgeTarget}
+        onClose={() => setPurgeTarget(null)}
+        onConfirm={handlePurge}
+        title={purgeTarget ? `"${purgeTarget.full_name}" arxivdan butunlay o'chirilsinmi?` : ""}
+        description="Bu xodimning barcha ma'lumotlari butunlay yo'q qilinadi. Bu amalni ortga qaytarib bo'lmaydi."
         isDeleting={isDeleting}
       />
     </div>

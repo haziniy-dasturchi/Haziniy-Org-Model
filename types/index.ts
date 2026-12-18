@@ -69,7 +69,9 @@ export interface Employee {
   portfolio_links: string[];
   personal_yqm: string | null;
   certificates?: CertificateItem[];
-  subject?: string | null; // O'qitadigan fani (masalan: Arab tili, Ingliz tili, Matematika)
+  subject?: string | null; // O'qitadigan fani
+  archived_at?: string | null; // Arxivga o'tkazilgan vaqt (ishdan bo'shagan xodim)
+  archived_position_title?: string | null; // Arxivga tushgan paytdagi lavozimi (masalan: Arab tili, Ingliz tili, Matematika)
   created_at: string;
   // Bog'langan lavozim va filial (join qilinganda)
   position?: Position;
