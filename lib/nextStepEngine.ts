@@ -18,6 +18,7 @@ import {
   EngineAnalysisResult,
   AIRecommendation,
   SuggestedActionType,
+  employeePositionIds,
 } from "@/types";
 
 export interface EngineConfigAssumptions {
@@ -267,13 +268,17 @@ export function analyzeNextSteps(data: EngineInputData): EngineAnalysisResult {
   departments.forEach((d) => deptEmployeesMap.set(d.id, []));
 
   employees.forEach((emp) => {
-    if (!emp.position_id) return;
-    const pos = positions.find((p) => p.id === emp.position_id);
-    if (pos && pos.department_id) {
-      const list = deptEmployeesMap.get(pos.department_id) || [];
+    // Xodim bir nechta bo'limda ishlashi mumkin (filial bo'yicha turli lavozimlar)
+    const deptIds = new Set(
+      employeePositionIds(emp)
+        .map((id) => positions.find((p) => p.id === id)?.department_id)
+        .filter((d): d is string => Boolean(d))
+    );
+    deptIds.forEach((deptId) => {
+      const list = deptEmployeesMap.get(deptId) || [];
       list.push(emp);
-      deptEmployeesMap.set(pos.department_id, list);
-    }
+      deptEmployeesMap.set(deptId, list);
+    });
   });
 
   // Affordability tekshiruv yordamchisi:

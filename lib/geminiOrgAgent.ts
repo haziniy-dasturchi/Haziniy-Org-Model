@@ -1,4 +1,13 @@
-import { Department, Position, Employee, Branch, OrgStructureAnalysis, OrgStructureRecommendationItem } from "@/types";
+import {
+  Department,
+  Position,
+  Employee,
+  Branch,
+  OrgStructureAnalysis,
+  OrgStructureRecommendationItem,
+  employeePositionIds,
+  getEmployeeAssignments,
+} from "@/types";
 import { computeOrgSignals, ComputedOrgSignals } from "./orgSignalsEngine";
 
 export const ORG_DESIGN_SYSTEM_PROMPT = `
@@ -71,7 +80,7 @@ export async function analyzeOrgStructureWithGemini(params: {
       title: p.title,
       department: departments.find((d) => d.id === p.department_id)?.name,
       yqm: p.yqm_text,
-      employeesCount: employees.filter((e) => e.position_id === p.id).length,
+      employeesCount: employees.filter((e) => employeePositionIds(e).includes(p.id)).length,
     })),
     plannedPositions: positions.filter((p) => p.status === "rejalashtirilgan").map((p) => ({
       id: p.id,
@@ -82,16 +91,18 @@ export async function analyzeOrgStructureWithGemini(params: {
     branches: branches.map((b) => ({
       id: b.id,
       name: b.name,
-      hasDedicatedManager: employees.some(
-        (e) =>
-          e.branch_id === b.id &&
-          positions.some(
-            (p) =>
-              p.id === e.position_id &&
-              (p.title.toUpperCase().includes("MENEJER") ||
-                p.title.toUpperCase().includes("BOSHLIG'I") ||
-                p.title.toUpperCase().includes("DIREKTOR"))
-          )
+      hasDedicatedManager: employees.some((e) =>
+        getEmployeeAssignments(e).some(
+          (a) =>
+            a.branch_id === b.id &&
+            positions.some(
+              (p) =>
+                p.id === a.position_id &&
+                (p.title.toUpperCase().includes("MENEJER") ||
+                  p.title.toUpperCase().includes("BOSHLIG'I") ||
+                  p.title.toUpperCase().includes("DIREKTOR"))
+            )
+        )
       ),
     })),
     calculatedSignals: {

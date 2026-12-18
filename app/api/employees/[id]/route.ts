@@ -24,7 +24,7 @@ export async function GET(
     }
     return NextResponse.json({ employee: emp }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }
 
@@ -43,6 +43,7 @@ export async function PUT(
       position_id,
       branch_id,
       branch_ids,
+      assignments,
       phone,
       photo_url,
       hired_at,
@@ -69,13 +70,14 @@ export async function PUT(
       subject,
       portfolio_links,
       certificates,
+      assignments: Array.isArray(assignments) ? assignments : undefined,
     });
 
     await commitToCloud();
 
     return NextResponse.json({ success: true, employee: emp }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }
 
@@ -107,6 +109,6 @@ export async function DELETE(
     await commitToCloud();
     return NextResponse.json({ success: true, archived: true, employee: archived }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }

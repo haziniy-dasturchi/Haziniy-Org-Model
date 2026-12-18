@@ -15,9 +15,12 @@ interface AdminSidebarProps {
     employees: number;
     branches: number;
   };
+  /** Tanlangan filial (sonlar shu filial bo'yicha) — null bo'lsa umumiy */
+  activeBranchName?: string | null;
+  onClearBranch?: () => void;
 }
 
-export function AdminSidebar({ activeTab, onTabChange, counts }: AdminSidebarProps) {
+export function AdminSidebar({ activeTab, onTabChange, counts, activeBranchName, onClearBranch }: AdminSidebarProps) {
   const tabs = [
     {
       id: "departments" as AdminTab,
@@ -69,7 +72,18 @@ export function AdminSidebar({ activeTab, onTabChange, counts }: AdminSidebarPro
         Boshqaruv bo&apos;limlari
       </div>
 
-      <div className="flex flex-row lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0 scrollbar-none">
+      {activeBranchName && (
+        <div className="mx-1 mb-1 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-teal-50 border border-teal-200/80 text-[11px] text-teal-900">
+          <span className="min-w-0 truncate">
+            Filial: <strong>{activeBranchName}</strong>
+          </span>
+          <button type="button" onClick={onClearBranch} className="shrink-0 font-bold text-teal-700 hover:underline cursor-pointer">
+            Umumiy
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-row lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 scrollbar-none">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;

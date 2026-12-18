@@ -52,7 +52,7 @@ export async function PUT(
 
     return NextResponse.json({ success: true, position: pos }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }
 
@@ -71,6 +71,6 @@ export async function DELETE(
 
     return NextResponse.json({ success: true }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }

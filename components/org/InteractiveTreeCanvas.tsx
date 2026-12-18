@@ -2,10 +2,9 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { Department, Position, Employee } from "@/types";
+import { Department, Position, Employee, Branch, isManagerTitle } from "@/types";
 import { OrgEmployeePill } from "./OrgEmployeePill";
 import { PositionGroupDropdown, groupPositionsByTitle } from "./PositionGroupDropdown";
-import { DEFAULT_TEST_EMPLOYEES } from "@/lib/defaultOrgData";
 import {
   ZoomIn,
   ZoomOut,
@@ -32,6 +31,7 @@ interface InteractiveTreeCanvasProps {
   })[];
   mode: "current" | "target";
   selectedBranchId?: string;
+  branches?: Branch[];
 }
 
 // Matte, calm, professional brand colors (no neon, easy on the eyes)
@@ -144,6 +144,7 @@ export function InteractiveTreeCanvas({
   departments,
   mode,
   selectedBranchId = "all",
+  branches = [],
 }: InteractiveTreeCanvasProps) {
   // Canvas Transform State: zoom (scale) and pan (position)
   const [zoom, setZoom] = useState(1);
@@ -170,46 +171,108 @@ export function InteractiveTreeCanvas({
 
   const allBoshqaruvPositions = boshqaruvDept?.positions || [];
 
-  const asoschiPos: Position & { employees?: Employee[] } = allBoshqaruvPositions.find((p) =>
-    p.title.toUpperCase().includes("ASOSCHI")
-  ) || {
-    id: "pos-asoschi-default",
-    department_id: boshqaruvDept?.id || "dept-boshqaruv",
-    title: "ASOSCHI",
-    yqm_text: "KORXONA STRATEGIYASI, MISSIYASI VA YUKSALISHI YO'LIDA SAMIMIY XIZMAT QILISH.",
-    status: "mavjud",
-    sort_order: 1,
-    created_at: "",
-    employees: allBoshqaruvPositions[0]?.employees || [],
-  };
-
-  const menejerPos: Position & { employees?: Employee[] } = allBoshqaruvPositions.find((p) =>
-    p.title.toUpperCase().includes("MENEJER") || p.title.toUpperCase().includes("DIREKTOR")
-  ) || {
+  // Tuzilma tepasida har bir filialning menejeri turadi (alohida "Asoschi" bo'g'ini yo'q)
+  const menejerPos: Position & { employees?: Employee[] } = allBoshqaruvPositions.find((p) => isManagerTitle(p.title)) || {
     id: "pos-menejer-default",
     department_id: boshqaruvDept?.id || "dept-boshqaruv",
     title: mode === "target" ? "DIREKTOR" : "MENEJER",
     yqm_text: "OPERATSION BOSHQARUV VA BARCHA BO'LIMLAR INTEGRATSIYASI",
     status: "mavjud",
-    sort_order: 2,
+    sort_order: 1,
     created_at: "",
-    employees: allBoshqaruvPositions.length > 1 ? allBoshqaruvPositions[1]?.employees || [] : [],
+    employees: [],
   };
 
-  const allEmployees = departments.flatMap((d) => (d.positions || []).flatMap((p) => p.employees || []));
+  // Bir xodim bir nechta filialni boshqarsa — bitta kartada, filiallari bilan
+  const managers: { emp: Employee; branchIds: string[] }[] = [];
+  for (const emp of menejerPos.employees || []) {
+    const ids = (emp.branch_ids && emp.branch_ids.length > 0 ? emp.branch_ids : [emp.branch_id || ""]).filter(Boolean);
+    const existing = managers.find((m) => m.emp.id === emp.id);
+    if (existing) existing.branchIds = Array.from(new Set([...existing.branchIds, ...ids]));
+    else managers.push({ emp, branchIds: ids });
+  }
 
-  // Asoschi: faqat umumiy rejimda ko'rinadi (filial bo'yicha ko'rsatilganda umumiy darajada qoladi)
-  const asoschiEmp = isBranchFiltered
-    ? null
-    : (asoschiPos.employees && asoschiPos.employees.length > 0 ? asoschiPos.employees[0] : null) ||
-      allEmployees.find((e) => e.position_id === asoschiPos.id || e.id === "asoschi-test-emp") ||
-      DEFAULT_TEST_EMPLOYEES[0];
+  const branchName = (id: string) => branches.find((b) => b.id === id)?.name || "";
 
-  // Menejer: har bir filialda (Haziniy, Xazina va Umumiy) mavjud
-  const menejerEmp =
-    (menejerPos.employees && menejerPos.employees.length > 0 ? menejerPos.employees[0] : null) ||
-    allEmployees.find((e) => e.position_id === menejerPos.id || e.id === "menejer-test-emp") ||
-    DEFAULT_TEST_EMPLOYEES[1];
+  const renderManagerCard = (emp: Employee, branchIds: string[]) => {
+    const visibleBranches = isBranchFiltered ? branchIds.filter((id) => id === selectedBranchId) : branchIds;
+    const founded = branches.some((b) => b.founder_employee_id === emp.id && visibleBranches.includes(b.id));
+    return (
+      <div key={emp.id} className="group relative">
+        <Link
+          href={`/xodim/${emp.id}`}
+          className="flex items-center min-w-[220px] sm:min-w-[240px] max-w-[300px] p-2 sm:p-2.5 rounded-2xl bg-brand-dark text-white shadow-md border border-emerald-900/60 hover:border-brand-accent hover:bg-[#002824] hover:scale-[1.02] transition-all duration-200 cursor-pointer text-left brand-card-hover"
+          style={{ boxShadow: "0 6px 20px -2px rgba(0, 57, 51, 0.35)" }}
+        >
+          <div className="relative flex-shrink-0 select-none">
+            {emp.photo_url ? (
+              <div className="relative overflow-hidden rounded-full h-9 w-9">
+                <img
+                  loading="lazy"
+                  decoding="async"
+                  src={emp.photo_url}
+                  alt={emp.full_name}
+                  draggable={false}
+                  className="h-9 w-9 rounded-full object-cover border border-brand-accent/50 shadow-2xs pointer-events-none select-none"
+                />
+                <div
+                  className="absolute inset-0 z-10 bg-transparent select-none cursor-pointer"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
+                />
+              </div>
+            ) : (
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-accent/20 border border-brand-accent/40 text-brand-accent text-xs font-black shadow-2xs">
+                {getInitials(emp.full_name)}
+              </div>
+            )}
+          </div>
+          <div className="ml-2.5 min-w-0 flex-1 text-left text-white">
+            <div className="flex items-center justify-between gap-1">
+              <p className="text-[10px] font-black uppercase tracking-wider text-brand-accent truncate leading-tight flex items-center gap-1">
+                <Briefcase className="w-3 h-3 text-brand-accent inline" />
+                {menejerPos.title}
+              </p>
+              {founded && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 rounded text-[8px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/40">
+                  <Crown className="w-2.5 h-2.5" />
+                  Asoschi
+                </span>
+              )}
+            </div>
+            <p className="text-xs font-bold text-white group-hover:text-emerald-200 transition-colors truncate leading-tight mt-0.5">
+              {emp.full_name}
+            </p>
+            {!isBranchFiltered && visibleBranches.length > 0 && (
+              <p className="text-[9px] text-emerald-200/80 truncate leading-tight mt-0.5">
+                {visibleBranches.map(branchName).filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </div>
+        </Link>
+
+        {menejerPos.yqm_text && (
+          <div className="absolute top-[calc(100%+10px)] left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none z-50 w-72 sm:w-80 p-3.5 rounded-2xl bg-slate-900/95 backdrop-blur-md text-white shadow-2xl border border-slate-700/90 text-left scale-95 group-hover:scale-100 origin-top">
+            <div className="flex items-center gap-1.5 border-b border-slate-700/80 pb-2 mb-2">
+              <Briefcase className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300 truncate">{menejerPos.title}</span>
+            </div>
+            <div className="text-[11px] leading-relaxed text-slate-200">
+              <span className="font-bold block text-[10px] uppercase text-slate-400 mb-0.5">Yakuniy Qiymatli Mahsulot:</span>
+              <p className="whitespace-pre-line text-slate-100">{menejerPos.yqm_text}</p>
+            </div>
+            <div className="mt-2.5 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400 flex items-center justify-between">
+              <span className="truncate">
+                Xodim: <strong className="text-white">{emp.full_name}</strong>
+              </span>
+              <span className="text-brand-accent font-semibold">Batafsil &rarr;</span>
+            </div>
+            <div className="absolute bottom-full left-1/2 -translate-x-1/2 border-4 border-transparent border-b-slate-900/95" />
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // Zoom Controls
   const handleZoomIn = () => setZoom((prev) => Math.min(prev + 0.15, 1.8));
@@ -348,308 +411,50 @@ export function InteractiveTreeCanvas({
       >
         <div className="w-full min-w-[1300px] max-w-[1550px] px-2 sm:px-3 flex flex-col items-center">
           
-          {/* ================= 1. ASOSCHI NODE (BRAND DARK & MINT ACCENT) ================= */}
-          <div className="relative z-30 flex flex-col items-center">
-            <div className="group relative">
-              {asoschiEmp ? (
-                <Link
-                  href={`/xodim/${asoschiEmp.id}`}
-                  className="flex items-center min-w-[220px] sm:min-w-[240px] max-w-[280px] p-2 sm:p-2.5 rounded-2xl bg-brand-dark text-white shadow-md border border-emerald-900/60 hover:border-brand-accent hover:bg-[#002824] hover:scale-[1.02] transition-all duration-200 cursor-pointer text-left brand-card-hover"
-                  style={{ boxShadow: "0 6px 20px -2px rgba(0, 57, 51, 0.35)" }}
-                >
-                  {/* Photo / Avatar */}
-                  <div className="relative flex-shrink-0 select-none">
-                    {asoschiEmp.photo_url ? (
-                      <div className="relative overflow-hidden rounded-full h-9 w-9">
-                        <img
-                          loading="lazy"
-                          decoding="async"
-                          src={asoschiEmp.photo_url}
-                          alt={asoschiEmp.full_name}
-                          draggable={false}
-                          className="h-9 w-9 rounded-full object-cover border border-brand-accent/50 shadow-2xs pointer-events-none select-none"
-                        />
-                        <div
-                          className="absolute inset-0 z-10 bg-transparent select-none cursor-pointer"
-                          onContextMenu={(e) => e.preventDefault()}
-                          onDragStart={(e) => e.preventDefault()}
-                        />
-                      </div>
-                    ) : (
-                      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-accent/20 backdrop-blur-sm border border-brand-accent/40 text-brand-accent text-xs font-black shadow-2xs">
-                        {getInitials(asoschiEmp.full_name)}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Info: Lavozim & Ism Familiya */}
-                  <div className="ml-2.5 min-w-0 flex-1 text-left text-white">
-                    <div className="flex items-center justify-between gap-1">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-brand-accent truncate leading-tight flex items-center gap-1">
-                        <Crown className="w-3 h-3 text-brand-accent inline" />
-                        {asoschiPos.title}
-                      </p>
-                      <span className="px-1.5 py-0.2 rounded text-[8px] font-bold bg-brand-accent/20 text-brand-accent border border-brand-accent/30">
-                        Mavjud
-                      </span>
-                    </div>
-                    <p className="text-xs font-bold text-white group-hover:text-emerald-200 transition-colors truncate leading-tight mt-0.5">
-                      {asoschiEmp.full_name}
-                    </p>
-                  </div>
-                </Link>
-              ) : (
-                <div
-                  className="flex items-center min-w-[220px] sm:min-w-[240px] max-w-[280px] p-2 sm:p-2.5 rounded-2xl bg-white text-slate-700 shadow-sm border border-slate-200/90 select-none text-left"
-                >
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-400 flex-shrink-0">
-                    <User className="h-4 w-4 stroke-[1.75]" />
-                  </div>
-                  <div className="ml-2.5 min-w-0 flex-1 text-left">
-                    <div className="flex items-center justify-between gap-1">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 truncate leading-tight flex items-center gap-1">
-                        <Crown className="w-3 h-3 text-slate-400 inline" />
-                        {asoschiPos.title}
-                      </p>
-                      <span className="px-1.5 py-0.2 rounded text-[8px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
-                        Umumiy
-                      </span>
-                    </div>
-                    <p className="text-xs font-semibold text-slate-600 truncate leading-tight mt-0.5">
-                      Faqat Umumiy modelda
-                    </p>
-                  </div>
+          {/* ================= 1. MENEJER(LAR): har bir filial rahbari ================= */}
+          <div className="relative z-30 flex flex-wrap items-start justify-center gap-3">
+            {managers.length > 0 ? (
+              managers.map((m) => renderManagerCard(m.emp, m.branchIds))
+            ) : (
+              <div className="flex items-center min-w-[220px] sm:min-w-[240px] max-w-[280px] p-2 sm:p-2.5 rounded-2xl bg-white text-slate-700 shadow-sm border border-dashed border-amber-300 select-none text-left">
+                <div className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-400 flex-shrink-0">
+                  <User className="h-4 w-4 stroke-[1.75]" />
                 </div>
-              )}
-
-              {/* Rich Hover Popover (Identical to Department Employees, Positioned Below to Avoid Canvas Clipping) */}
-              {asoschiPos.yqm_text && (
-                <div className="absolute top-[calc(100%+10px)] left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none z-50 w-72 sm:w-80 p-3.5 rounded-2xl bg-slate-900/95 backdrop-blur-md text-white shadow-2xl border border-slate-700/90 text-left scale-95 group-hover:scale-100 origin-top">
-                  {/* Header with icon and status */}
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-700/80 pb-2 mb-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Crown className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                      <span className="text-[11px] font-black uppercase tracking-wider text-amber-300 truncate">
-                        {asoschiPos.title}
-                      </span>
-                    </div>
-                    <span className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase shrink-0 bg-emerald-950/80 text-emerald-300 border border-emerald-800/80">
-                      Mavjud
-                    </span>
-                  </div>
-
-                  {/* YQM Text */}
-                  <div className="text-[11px] leading-relaxed text-slate-200 font-normal">
-                    <span className="font-bold text-white block text-[10px] uppercase text-slate-400 mb-0.5">
-                      Yakuniy Qiymatli Mahsulot:
-                    </span>
-                    <p className="whitespace-pre-line text-slate-100">
-                      {asoschiPos.yqm_text}
-                    </p>
-                  </div>
-
-                  {/* Assigned employee note */}
-                  {asoschiEmp && (
-                    <div className="mt-2.5 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400 flex items-center justify-between">
-                      <span className="truncate">
-                        Xodim: <strong className="text-white">{asoschiEmp.full_name}</strong>
-                      </span>
-                      <span className="text-brand-accent font-semibold">Batafsil &rarr;</span>
-                    </div>
-                  )}
-
-                  {/* Arrow pointer pointing up to Asoschi card */}
-                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 border-4 border-transparent border-b-slate-900/95" />
+                <div className="ml-2.5 min-w-0 flex-1 text-left">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 truncate leading-tight flex items-center gap-1">
+                    <Briefcase className="w-3 h-3 text-slate-400 inline" />
+                    {menejerPos.title}
+                  </p>
+                  <p className="text-xs font-semibold text-amber-700 truncate leading-tight mt-0.5">Vakant: menejer belgilanmagan</p>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
-          {/* ================= 2. SVG CONNECTOR LINES & MENEJER TIER ================= */}
-          <div className="w-full h-[140px] relative my-1">
-            <svg className="w-full h-full" preserveAspectRatio="none" viewBox="0 0 700 140">
-              {branchDepartments.length === 7 ? (
-                <>
-                  {/* --- 1. ASOSCHI DIRECT GOVERNANCE BRANCH (Top horizontal bar at Y=16) --- */}
-                  <line x1="350" y1="0" x2="350" y2="32" stroke="#003933" strokeWidth="2" />
-                  <path
-                    d="M 50 140 L 50 16 L 650 16 L 650 140"
-                    fill="none"
-                    stroke="#003933"
-                    strokeWidth="2"
-                  />
-                  <circle cx="350" cy="16" r="3" fill="#00BC55" />
-                  <circle cx="50" cy="16" r="3" fill="#00BC55" />
-                  <circle cx="650" cy="16" r="3" fill="#00BC55" />
-
-                  {/* --- 2. MENEJER OPERATIONAL BRANCH (Lower horizontal bar at Y=110) --- */}
-                  <line x1="350" y1="78" x2="350" y2="110" stroke="#003933" strokeWidth="2" />
-                  <line x1="50" y1="110" x2="550" y2="110" stroke="#003933" strokeWidth="2" />
-                  <line x1="150" y1="110" x2="150" y2="140" stroke="#003933" strokeWidth="2" />
-                  <line x1="250" y1="110" x2="250" y2="140" stroke="#003933" strokeWidth="2" />
-                  <line x1="350" y1="110" x2="350" y2="140" stroke="#003933" strokeWidth="2" />
-                  <line x1="450" y1="110" x2="450" y2="140" stroke="#003933" strokeWidth="2" />
-                  <line x1="550" y1="110" x2="550" y2="140" stroke="#003933" strokeWidth="2" />
-
-                  <circle cx="50" cy="110" r="3" fill="#00BC55" />
-                  <circle cx="150" cy="110" r="3" fill="#00BC55" />
-                  <circle cx="250" cy="110" r="3" fill="#00BC55" />
-                  <circle cx="350" cy="110" r="3" fill="#00BC55" />
-                  <circle cx="450" cy="110" r="3" fill="#00BC55" />
-                  <circle cx="550" cy="110" r="3" fill="#00BC55" />
-                </>
-              ) : branchDepartments.length > 0 ? (
+          {/* ================= 2. MENEJER -> BO'LIMLAR ULANISH CHIZIQLARI ================= */}
+          <div className="w-full h-[56px] relative">
+            <svg className="w-full h-full" preserveAspectRatio="none" viewBox="0 0 700 56">
+              {branchDepartments.length > 0 &&
                 (() => {
                   const N = branchDepartments.length;
                   const colCoords = branchDepartments.map((_, i) => ((i + 0.5) / N) * 700);
-                  const minX = colCoords[0];
-                  const maxX = colCoords[colCoords.length - 1];
-
+                  const minX = Math.min(colCoords[0], 350);
+                  const maxX = Math.max(colCoords[colCoords.length - 1], 350);
                   return (
                     <>
-                      {/* Asoschi stem down to Menejer */}
-                      <line x1="350" y1="0" x2="350" y2="32" stroke="#003933" strokeWidth="2" />
-                      {/* Menejer stem down to operational bus */}
-                      <line x1="350" y1="78" x2="350" y2="110" stroke="#003933" strokeWidth="2" />
-                      {/* Operational horizontal bus connecting all columns through Menejer */}
-                      <line
-                        x1={Math.min(minX, 350)}
-                        y1="110"
-                        x2={Math.max(maxX, 350)}
-                        y2="110"
-                        stroke="#003933"
-                        strokeWidth="2"
-                      />
-                      <circle cx="350" cy="110" r="3" fill="#00BC55" />
-                      {/* Drops to each department card */}
+                      <line x1="350" y1="0" x2="350" y2="26" stroke="#003933" strokeWidth="2" />
+                      <line x1={minX} y1="26" x2={maxX} y2="26" stroke="#003933" strokeWidth="2" />
+                      <circle cx="350" cy="26" r="3" fill="#00BC55" />
                       {colCoords.map((x, idx) => (
                         <g key={idx}>
-                          <line x1={x} y1="110" x2={x} y2="140" stroke="#003933" strokeWidth="2" />
-                          <circle cx={x} cy="110" r="3" fill="#00BC55" />
+                          <line x1={x} y1="26" x2={x} y2="56" stroke="#003933" strokeWidth="2" />
+                          <circle cx={x} cy="26" r="3" fill="#00BC55" />
                         </g>
                       ))}
                     </>
                   );
-                })()
-              ) : null}
+                })()}
             </svg>
-
-            {/* MENEJER (DIREKTOR) NODE (Centered at Top=32px, height ~46px, bottom=78px) */}
-            <div className="absolute top-[32px] left-1/2 -translate-x-1/2 z-20">
-              <div className="group relative">
-                {menejerEmp ? (
-                  <Link
-                    href={`/xodim/${menejerEmp.id}`}
-                    className="flex items-center min-w-[220px] sm:min-w-[240px] max-w-[280px] p-2 sm:p-2.5 rounded-2xl bg-brand-dark text-white shadow-md border border-emerald-900/60 hover:border-brand-accent hover:bg-[#002824] hover:scale-[1.02] transition-all duration-200 cursor-pointer text-left brand-card-hover"
-                    style={{ boxShadow: "0 6px 20px -2px rgba(0, 57, 51, 0.35)" }}
-                  >
-                    {/* Photo / Avatar */}
-                    <div className="relative flex-shrink-0 select-none">
-                      {menejerEmp.photo_url ? (
-                        <div className="relative overflow-hidden rounded-full h-9 w-9">
-                          <img
-                            loading="lazy"
-                            decoding="async"
-                            src={menejerEmp.photo_url}
-                            alt={menejerEmp.full_name}
-                            draggable={false}
-                            className="h-9 w-9 rounded-full object-cover border border-brand-accent/50 shadow-2xs pointer-events-none select-none"
-                          />
-                          <div
-                            className="absolute inset-0 z-10 bg-transparent select-none cursor-pointer"
-                            onContextMenu={(e) => e.preventDefault()}
-                            onDragStart={(e) => e.preventDefault()}
-                          />
-                        </div>
-                      ) : (
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-accent/20 backdrop-blur-sm border border-brand-accent/40 text-brand-accent text-xs font-black shadow-2xs">
-                          {getInitials(menejerEmp.full_name)}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Info: Lavozim & Ism Familiya */}
-                    <div className="ml-2.5 min-w-0 flex-1 text-left text-white">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="text-[10px] font-black uppercase tracking-wider text-brand-accent truncate leading-tight flex items-center gap-1">
-                          <Briefcase className="w-3 h-3 text-brand-accent inline" />
-                          {menejerPos.title}
-                        </p>
-                        <span className="px-1.5 py-0.2 rounded text-[8px] font-bold bg-brand-accent/20 text-brand-accent border border-brand-accent/30">
-                          Mavjud
-                        </span>
-                      </div>
-                      <p className="text-xs font-bold text-white group-hover:text-emerald-200 transition-colors truncate leading-tight mt-0.5">
-                        {menejerEmp.full_name}
-                      </p>
-                    </div>
-                  </Link>
-                ) : (
-                  <div
-                    className="flex items-center min-w-[220px] sm:min-w-[240px] max-w-[280px] p-2 sm:p-2.5 rounded-2xl bg-white text-slate-700 shadow-sm border border-slate-200/90 select-none text-left"
-                  >
-                    <div className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-400 flex-shrink-0">
-                      <User className="h-4 w-4 stroke-[1.75]" />
-                    </div>
-                    <div className="ml-2.5 min-w-0 flex-1 text-left">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 truncate leading-tight flex items-center gap-1">
-                          <Briefcase className="w-3 h-3 text-slate-400 inline" />
-                          {menejerPos.title}
-                        </p>
-                        <span className="px-1.5 py-0.2 rounded text-[8px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
-                          Band emas
-                        </span>
-                      </div>
-                      <p className="text-xs font-semibold text-slate-600 truncate leading-tight mt-0.5">
-                        Bu filialda hali band emas
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Rich Hover Popover (Identical to Department Employees, Positioned Below) */}
-                {menejerPos.yqm_text && (
-                  <div className="absolute top-[calc(100%+10px)] left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none z-50 w-72 sm:w-80 p-3.5 rounded-2xl bg-slate-900/95 backdrop-blur-md text-white shadow-2xl border border-slate-700/90 text-left scale-95 group-hover:scale-100 origin-top">
-                    {/* Header with icon and status */}
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-700/80 pb-2 mb-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Briefcase className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                        <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300 truncate">
-                          {menejerPos.title}
-                        </span>
-                      </div>
-                      <span className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase shrink-0 bg-emerald-950/80 text-emerald-300 border border-emerald-800/80">
-                        Mavjud
-                      </span>
-                    </div>
-
-                    {/* YQM Text */}
-                    <div className="text-[11px] leading-relaxed text-slate-200 font-normal">
-                      <span className="font-bold text-white block text-[10px] uppercase text-slate-400 mb-0.5">
-                        Yakuniy Qiymatli Mahsulot:
-                      </span>
-                      <p className="whitespace-pre-line text-slate-100">
-                        {menejerPos.yqm_text}
-                      </p>
-                    </div>
-
-                    {/* Assigned employee note */}
-                    {menejerEmp && (
-                      <div className="mt-2.5 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400 flex items-center justify-between">
-                        <span className="truncate">
-                          Xodim: <strong className="text-white">{menejerEmp.full_name}</strong>
-                        </span>
-                        <span className="text-brand-accent font-semibold">Batafsil &rarr;</span>
-                      </div>
-                    )}
-
-                    {/* Arrow pointer pointing up to Menejer card */}
-                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 border-4 border-transparent border-b-slate-900/95" />
-                  </div>
-                )}
-              </div>
-            </div>
           </div>
 
           {/* ================= 3. DEPARTMENTS GRID (CALM MATTE PALETTE) ================= */}

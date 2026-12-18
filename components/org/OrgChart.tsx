@@ -86,10 +86,8 @@ export function OrgChart({ departments, branches = [], isAdmin = false }: OrgCha
     (p) => p.status === "rejalashtirilgan" && (!p.employees || p.employees.length === 0)
   );
 
-  const totalEmployees = allPositions.reduce(
-    (acc, p) => acc + (p.employees?.length || 0),
-    0
-  );
+  // Bir xodim bir nechta filial/lavozimda bo'lishi mumkin — har biri bir marta sanaladi
+  const totalEmployees = new Set(allPositions.flatMap((p) => (p.employees || []).map((e) => e.id))).size;
 
   return (
     <div className="space-y-6">
@@ -213,6 +211,7 @@ export function OrgChart({ departments, branches = [], isAdmin = false }: OrgCha
           departments={displayedDepartments}
           mode={activeMode}
           selectedBranchId={selectedBranchId}
+          branches={branches}
         />
       </div>
 

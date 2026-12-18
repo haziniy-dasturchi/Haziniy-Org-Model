@@ -14,9 +14,9 @@ import {
   Edit3,
   Shield,
   UserCheck,
-  Building2,
+  Crown,
 } from "lucide-react";
-import { Employee, Position, Department, Branch, isTeachingOrSupportRole } from "@/types";
+import { Employee, Position, Department, Branch, isTeachingOrSupportRole, getEmployeeAssignments } from "@/types";
 import { EditEmployeeModal } from "./EditEmployeeModal";
 import { EmployeeCertificatesCarousel } from "./EmployeeCertificatesCarousel";
 import { EmployeePresentation } from "./EmployeePresentation";
@@ -54,7 +54,17 @@ export function EmployeeProfileView({
   const position = employee.position;
   const department = position?.department;
   const deptColor = department?.color_hex || "#00BC55";
-  const isTeacherOrSupport = isTeachingOrSupportRole(position?.title);
+  // Har bir ish joyi: lavozim + filial (bir nechta filialda ishlashi mumkin)
+  const assignments = getEmployeeAssignments(employee);
+  const titleOf = (posId: string | null) =>
+    positions.find((p) => p.id === posId)?.title || (posId === position?.id ? position?.title : undefined);
+  const branchName = (id: string) => (id === "all" ? "Umumiy" : branches?.find((b) => b.id === id)?.name);
+  const roleChips = assignments
+    .map((a, i) => ({ key: a.branch_id + i, title: titleOf(a.position_id) || "Lavozimsiz", branch: branchName(a.branch_id) }))
+    .filter((r) => r.branch || r.title !== "Lavozimsiz");
+  const roleTitles = Array.from(new Set(assignments.map((a) => titleOf(a.position_id)).filter(Boolean))) as string[];
+  const foundedBranches = (branches || []).filter((b) => b.founder_employee_id === employee.id);
+  const isTeacherOrSupport = assignments.some((a) => isTeachingOrSupportRole(titleOf(a.position_id)));
 
   function formatUzDate(dateStr: string | null | undefined): string | null {
     if (!dateStr) return null;
@@ -160,12 +170,26 @@ export function EmployeeProfileView({
 
             {/* Badges / Position & Department */}
             <div className="flex flex-wrap gap-2 items-center">
-              {position && (
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 text-brand-dark text-xs font-bold border border-brand-accent/30 shadow-2xs">
+              {roleChips.map((r) => (
+                <span
+                  key={r.key}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 text-brand-dark text-xs font-bold border border-brand-accent/30 shadow-2xs"
+                >
                   <Briefcase className="w-3.5 h-3.5 text-brand-accent" />
-                  {position.title}
+                  {r.title}
+                  {r.branch && <span className="font-semibold text-teal-700">· {r.branch}</span>}
                 </span>
-              )}
+              ))}
+
+              {foundedBranches.map((b) => (
+                <span
+                  key={"f-" + b.id}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-50 text-amber-900 text-xs font-bold border border-amber-200 shadow-2xs"
+                >
+                  <Crown className="w-3.5 h-3.5 text-amber-600" />
+                  Asoschi · {b.name}
+                </span>
+              ))}
 
               {department && (
                 <span
@@ -183,32 +207,6 @@ export function EmployeeProfileView({
                   Fani: {employee.subject}
                 </span>
               )}
-
-              {employee.branch_id === "all" ? (
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-900 text-xs font-bold border border-emerald-300 shadow-2xs">
-                  <Building2 className="w-3.5 h-3.5 text-emerald-700" />
-                  Umumiy boshqaruv
-                </span>
-              ) : employee.branch_ids && employee.branch_ids.length > 0 ? (
-                employee.branch_ids.map((bId) => {
-                  const br = branches?.find((b) => b.id === bId);
-                  if (!br) return null;
-                  return (
-                    <span
-                      key={bId}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-50 text-teal-900 text-xs font-bold border border-teal-200/80 shadow-2xs"
-                    >
-                      <Building2 className="w-3.5 h-3.5 text-teal-600" />
-                      {br.name}
-                    </span>
-                  );
-                })
-              ) : (employee.branch || branches?.find((b) => b.id === employee.branch_id)) ? (
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-50 text-teal-900 text-xs font-bold border border-teal-200/80 shadow-2xs">
-                  <Building2 className="w-3.5 h-3.5 text-teal-600" />
-                  {(employee.branch || branches?.find((b) => b.id === employee.branch_id))?.name}
-                </span>
-              ) : null}
             </div>
           </div>
 
@@ -218,10 +216,10 @@ export function EmployeeProfileView({
               {employee.full_name}
             </h1>
             <p className="text-sm font-semibold text-emerald-800/80 uppercase tracking-wider text-xs">
-              {position
+              {roleTitles.length > 0
                 ? isTeacherOrSupport && employee.subject
-                  ? `${position.title} • ${employee.subject}`
-                  : position.title
+                  ? `${roleTitles.join(" / ")} • ${employee.subject}`
+                  : roleTitles.join(" / ")
                 : "Lavozim belgilanmagan"}
             </p>
 

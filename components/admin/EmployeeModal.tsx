@@ -1,8 +1,18 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { X, User, Upload, Plus, Trash2, Save, Image as ImageIcon, Award, Loader2, FileText, Building2 } from "lucide-react";
-import { Employee, Position, Department, Branch, CertificateItem, isTeachingOrSupportRole } from "@/types";
+import { X, User, Upload, Plus, Trash2, Save, Image as ImageIcon, Award, Loader2, FileText } from "lucide-react";
+import {
+  Employee,
+  Position,
+  Department,
+  Branch,
+  CertificateItem,
+  EmployeeAssignment,
+  isTeachingOrSupportRole,
+  getEmployeeAssignments,
+} from "@/types";
+import { AssignmentsEditor, validateAssignments } from "@/components/employee/AssignmentsEditor";
 import { compressImageFile, isPdf } from "@/lib/imageUtils";
 
 interface EmployeeModalProps {
@@ -23,8 +33,7 @@ export function EmployeeModal({
   branches = [],
 }: EmployeeModalProps) {
   const [fullName, setFullName] = useState("");
-  const [positionId, setPositionId] = useState("");
-  const [branchId, setBranchId] = useState("");
+  const [assignments, setAssignments] = useState<EmployeeAssignment[]>([]);
   const [phone, setPhone] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [hiredAt, setHiredAt] = useState("");
@@ -43,16 +52,17 @@ export function EmployeeModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const certFileInputRef = useRef<HTMLInputElement>(null);
 
-  const selectedPos = positions.find((p) => p.id === positionId);
-  const isUstozOrSupport = isTeachingOrSupportRole(selectedPos?.title);
+  const isUstozOrSupport = assignments.some((a) =>
+    isTeachingOrSupportRole(positions.find((p) => p.id === a.position_id)?.title)
+  );
 
   useEffect(() => {
     if (!isOpen) return;
     const defaultBranch = branches[0]?.id || "";
     if (employee) {
       setFullName(employee.full_name || "");
-      setPositionId(employee.position_id || (positions[0]?.id || ""));
-      setBranchId(employee.branch_id || defaultBranch);
+      const current = getEmployeeAssignments(employee).filter((a) => a.branch_id !== "all");
+      setAssignments(current.length > 0 ? current : [{ branch_id: defaultBranch, position_id: employee.position_id }]);
       setPhone(employee.phone || "");
       setPhotoUrl(employee.photo_url || "");
       setHiredAt(employee.hired_at || "");
@@ -63,8 +73,7 @@ export function EmployeeModal({
       setCertificates(Array.isArray(employee.certificates) ? [...employee.certificates] : []);
     } else {
       setFullName("");
-      setPositionId(positions[0]?.id || "");
-      setBranchId(defaultBranch);
+      setAssignments([{ branch_id: defaultBranch, position_id: null }]);
       setPhone("");
       setPhotoUrl("");
       setHiredAt("");
@@ -180,8 +189,9 @@ export function EmployeeModal({
       setError("Xodim F.I.Sh kiritilishi shart");
       return;
     }
-    if (!branchId) {
-      setError("Filial tanlanishi shart");
+    const assignmentError = validateAssignments(assignments);
+    if (assignmentError) {
+      setError(assignmentError);
       return;
     }
 
@@ -191,9 +201,7 @@ export function EmployeeModal({
       await onSave({
         id: employee?.id,
         full_name: fullName.trim(),
-        position_id: positionId || null,
-        branch_id: branchId,
-        branch_ids: employee?.branch_ids && employee.branch_ids.includes(branchId) ? employee.branch_ids : [branchId],
+        assignments,
         phone: phone.trim() || null,
         photo_url: photoUrl.trim() || null,
         hired_at: hiredAt || null,
@@ -309,50 +317,8 @@ export function EmployeeModal({
             />
           </div>
 
-          {/* Lavozim tanlash */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Lavozimi
-            </label>
-            <select
-              value={positionId}
-              onChange={(e) => setPositionId(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-accent focus:ring-2 focus:ring-blue-100 text-sm font-medium text-slate-800 outline-none transition bg-white"
-            >
-              <option value="">Lavozim tanlanmagan</option>
-              {positions.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title} {p.department ? `(${p.department.name})` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Filial tanlash (Majburiy) */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-emerald-600" />
-                Filial <span className="text-rose-500">*</span>
-              </span>
-              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60">
-                Majburiy
-              </span>
-            </label>
-            <select
-              value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-brand-accent focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-800 outline-none transition bg-white"
-              required
-            >
-              <option value="" disabled>Filialni tanlang</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Filial va lavozim (bir nechta filialda ishlashi mumkin) */}
+          <AssignmentsEditor value={assignments} onChange={setAssignments} positions={positions} branches={branches} />
 
           {/* O'qitadigan fani - Faqat ustoz va supportlar uchun */}
           {isUstozOrSupport && (

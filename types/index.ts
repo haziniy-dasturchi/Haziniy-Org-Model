@@ -14,10 +14,22 @@ export interface Profile {
 export interface Branch {
   id: string;
   name: string;
+  /** @deprecated O'quvchilar soni CRM'da yuritiladi; org modelda ishlatilmaydi */
   student_count: number;
   room_count: number;
+  /** Maksimal sig'im (bir vaqtda o'qita oladigan o'quvchilar soni) */
   capacity_estimate: number;
+  seats_per_room?: number | null; // Bir xonadagi o'rinlar
+  shifts_per_day?: number | null; // Kunlik dars smenalari (vaqt oraliqlari)
+  day_groups?: number | null; // Haftalik oqimlar: 1 = har kuni, 2 = toq/juft kunlar
+  founder_employee_id?: string | null; // Filial asoschisi (xodim)
   created_at: string;
+}
+
+/** Xodimning bitta filialdagi ish joyi: qaysi filialda qaysi lavozimda ishlaydi */
+export interface EmployeeAssignment {
+  branch_id: string;
+  position_id: string | null;
 }
 
 export interface Department {
@@ -73,6 +85,9 @@ export interface Employee {
   position_id: string | null;
   branch_id?: string | null; // Asosiy filial ID
   branch_ids?: string[]; // Xodim biriktirilgan filiallar ro'yxati (bir nechta filialda ishlasa)
+  // Filial + lavozim juftliklari. Bitta xodim bir nechta filialda, har birida boshqa lavozimda
+  // ishlashi mumkin. position_id / branch_id / branch_ids shu ro'yxatdan hosil qilinadi.
+  assignments?: EmployeeAssignment[];
   full_name: string;
   photo_url: string | null;
   phone: string | null;
@@ -93,12 +108,67 @@ export interface Employee {
 
 export function isEmployeeInBranch(emp: Employee, selectedBranchId: string): boolean {
   if (!selectedBranchId || selectedBranchId === "all") return true;
-  // Agar xodim faqat umumiyda ko'rsatilsin deb belgilangan bo'lsa (masalan Asoschi)
-  if (emp.branch_id === "all") return false;
-  if (emp.branch_ids && Array.isArray(emp.branch_ids) && emp.branch_ids.length > 0) {
-    return emp.branch_ids.includes(selectedBranchId);
+  // "all" ish joyi = faqat umumiy ko'rinishda (filial tanlanganda ko'rinmaydi)
+  return getEmployeeAssignments(emp).some((a) => a.branch_id === selectedBranchId);
+}
+
+/** Xodimning ish joylari. Eski yozuvlar uchun branch_ids × position_id dan hosil qilinadi. */
+export function getEmployeeAssignments(emp: Partial<Employee>): EmployeeAssignment[] {
+  if (Array.isArray(emp.assignments) && emp.assignments.length > 0) {
+    return emp.assignments.filter((a) => a && typeof a.branch_id === "string" && a.branch_id);
   }
-  return emp.branch_id === selectedBranchId;
+  const branchIds =
+    emp.branch_ids && emp.branch_ids.length > 0
+      ? emp.branch_ids
+      : emp.branch_id
+        ? [emp.branch_id]
+        : [];
+  if (branchIds.length === 0) return emp.position_id ? [{ branch_id: "all", position_id: emp.position_id }] : [];
+  return branchIds.map((b) => ({ branch_id: b, position_id: emp.position_id ?? null }));
+}
+
+/**
+ * Ish joylarini tozalaydi (takrorlar, bo'sh filiallar) va eski maydonlarni (position_id,
+ * branch_id, branch_ids) birinchi ish joyiga moslab yangilaydi.
+ */
+export function normalizeAssignments<T extends Partial<Employee>>(emp: T, list?: EmployeeAssignment[]): T {
+  const seen = new Set<string>();
+  const assignments: EmployeeAssignment[] = [];
+  for (const a of list ?? getEmployeeAssignments(emp)) {
+    if (!a || !a.branch_id) continue;
+    const item = { branch_id: String(a.branch_id), position_id: a.position_id ? String(a.position_id) : null };
+    const key = item.branch_id + "|" + (item.position_id || "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    assignments.push(item);
+  }
+  const branchIds = Array.from(new Set(assignments.map((a) => a.branch_id)));
+  return {
+    ...emp,
+    assignments,
+    position_id: assignments[0]?.position_id ?? null,
+    branch_id: assignments[0]?.branch_id ?? null,
+    branch_ids: branchIds,
+  };
+}
+
+/** Xodim berilgan lavozimni qaysi filiallarda egallaydi */
+export function branchesForPosition(emp: Partial<Employee>, positionId: string): string[] {
+  return getEmployeeAssignments(emp)
+    .filter((a) => a.position_id === positionId)
+    .map((a) => a.branch_id);
+}
+
+/** Xodimning barcha lavozimlari (takrorlarsiz) */
+export function employeePositionIds(emp: Partial<Employee>): string[] {
+  return Array.from(
+    new Set(getEmployeeAssignments(emp).map((a) => a.position_id).filter((x): x is string => Boolean(x)))
+  );
+}
+
+export function isManagerTitle(title?: string | null): boolean {
+  const t = (title || "").toUpperCase();
+  return t.includes("MENEJER") || t.includes("DIREKTOR") || t.includes("MANAGER");
 }
 
 export function isDepartmentInBranch(dept: Department, selectedBranchId: string): boolean {

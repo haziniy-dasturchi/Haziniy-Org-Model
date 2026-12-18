@@ -211,6 +211,10 @@ export function AdminDashboardClient({
             <AdminSidebar
               activeTab={activeTab}
               onTabChange={setActiveTab}
+              activeBranchName={
+                selectedBranchId === "all" ? null : branches.find((b) => b.id === selectedBranchId)?.name || null
+              }
+              onClearBranch={() => handleBranchChange("all")}
               counts={{
                 departments: displayedDepartments.length,
                 positions: displayedPositions.length,
@@ -263,6 +267,8 @@ export function AdminDashboardClient({
             {activeTab === "branches" && (
               <BranchesTab
                 branches={branches}
+                employees={employees}
+                positions={positions}
                 onRefresh={refreshAll}
                 onBranchSaved={handleBranchSaved}
                 onBranchDeleted={handleBranchDeleted}

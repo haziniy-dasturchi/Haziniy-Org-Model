@@ -1,4 +1,4 @@
-import { Department, Position, Employee, Branch, TheoryBasisType } from "@/types";
+import { Department, Position, Employee, Branch, TheoryBasisType, employeePositionIds, getEmployeeAssignments } from "@/types";
 
 export interface VysotskiyDivisionInfo {
   id: number;
@@ -136,7 +136,7 @@ export function computeOrgSignals(params: {
     const plannedPositions = matchingPositions.filter((p) => p.status === "rejalashtirilgan");
 
     const activeEmps = employees.filter((e) =>
-      activePositions.some((p) => p.id === e.position_id)
+      employeePositionIds(e).some((id) => activePositions.some((p) => p.id === id))
     );
 
     const matchingDepts = Array.from(
@@ -169,7 +169,7 @@ export function computeOrgSignals(params: {
     .filter((p) => p.status === "mavjud")
     .forEach((pos) => {
       const dept = departments.find((d) => d.id === pos.department_id);
-      const assignedEmp = employees.find((e) => e.position_id === pos.id);
+      const assignedEmp = employees.find((e) => employeePositionIds(e).includes(pos.id));
       const yqm = (pos.yqm_text || "").toLowerCase();
       const title = pos.title.toLowerCase();
 
@@ -185,8 +185,10 @@ export function computeOrgSignals(params: {
 
       // Check if Farrosh/Cleaner position is missing in active employees
       const hasActiveCleaner = employees.some((e) => {
-        const p = positions.find((pos) => pos.id === e.position_id);
-        return p && (p.title.toLowerCase().includes("farrosh") || p.title.toLowerCase().includes("tozalovchi"));
+        return employeePositionIds(e).some((id) => {
+          const p = positions.find((pos) => pos.id === id);
+          return p && (p.title.toLowerCase().includes("farrosh") || p.title.toLowerCase().includes("tozalovchi"));
+        });
       });
 
       if ((title.includes("admin") || title.includes("menejer")) && !hasActiveCleaner) {
@@ -212,14 +214,17 @@ export function computeOrgSignals(params: {
     return (t.includes("menejer") || t.includes("direktor") || t.includes("boshliq")) && p.status === "mavjud";
   });
   const managerEmployees = employees.filter((e) =>
-    managerPositions.some((p) => p.id === e.position_id)
+    employeePositionIds(e).some((id) => managerPositions.some((p) => p.id === id))
   );
 
   const branchesWithoutDedicatedManager = branches
     .filter(
       (b) =>
         !employees.some(
-          (e) => e.branch_id === b.id && managerPositions.some((p) => p.id === e.position_id)
+          (e) =>
+            getEmployeeAssignments(e).some(
+              (a) => a.branch_id === b.id && managerPositions.some((p) => p.id === a.position_id)
+            )
         )
     )
     .map((b) => b.name);

@@ -18,7 +18,7 @@ export async function GET() {
     const branches = getBranches();
     return NextResponse.json({ branches }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }
 
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     await commitToCloud();
     return NextResponse.json({ success: true, branch }, { status: 201, headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }
 
@@ -50,7 +50,7 @@ export async function PUT(request: NextRequest) {
     await commitToCloud();
     return NextResponse.json({ success: true, branch }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }
 
@@ -71,6 +71,6 @@ export async function DELETE(request: NextRequest) {
     await commitToCloud();
     return NextResponse.json({ success: true }, { headers: NO_CACHE_HEADERS });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_CACHE_HEADERS });
+    return NextResponse.json({ error: err.message }, { status: err?.status === 400 ? 400 : 500, headers: NO_CACHE_HEADERS });
   }
 }

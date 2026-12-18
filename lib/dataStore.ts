@@ -1,7 +1,18 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { Department, Position, Employee, Branch, OrgStructureAnalysis, OrgStructureRecommendationItem } from "@/types";
+import {
+  Department,
+  Position,
+  Employee,
+  Branch,
+  EmployeeAssignment,
+  OrgStructureAnalysis,
+  OrgStructureRecommendationItem,
+  getEmployeeAssignments,
+  normalizeAssignments,
+  employeePositionIds,
+} from "@/types";
 import {
   DEFAULT_SHEETS_DEPARTMENTS,
   DEFAULT_TEST_EMPLOYEES,
@@ -14,6 +25,11 @@ import {
   fetchStoreSnapshotFromSupabase,
   pushStoreSnapshotToSupabase,
 } from "./supabaseSync";
+
+/** Foydalanuvchi tuzatishi mumkin bo'lgan xato (API 400 qaytaradi) */
+export class ValidationError extends Error {
+  status = 400;
+}
 
 let memoryStoreCache: OrgStoreSchema | null = null;
 let lastSyncTimestamp = 0;
@@ -452,6 +468,15 @@ export function savePosition(data: Partial<Position>): Position {
 
 export function deletePosition(id: string): boolean {
   const store = readStore();
+  const holders = store.employees.filter((e) => employeePositionIds(e).includes(id));
+  if (holders.length > 0) {
+    throw new ValidationError(
+      `Bu lavozimda ${holders.length} ta xodim ishlaydi (${holders
+        .slice(0, 3)
+        .map((e) => e.full_name)
+        .join(", ")}${holders.length > 3 ? "..." : ""}). Avval ularni boshqa lavozimga o'tkazing.`
+    );
+  }
   store.positions = store.positions.filter((p) => p.id !== id);
   writeStore(store);
   return true;
@@ -475,11 +500,14 @@ export function getEmployees(): (Employee & {
     ])
   );
 
-  return store.employees.map((e) => ({
-    ...e,
-    position: e.position_id ? posMap.get(e.position_id) : undefined,
-    branch: e.branch_id ? branchMap.get(e.branch_id) || null : null,
-  }));
+  return store.employees.map((raw) => {
+    const e = normalizeAssignments(raw);
+    return {
+      ...e,
+      position: e.position_id ? posMap.get(e.position_id) : undefined,
+      branch: e.branch_id ? branchMap.get(e.branch_id) || null : null,
+    };
+  });
 }
 
 export function getEmployeeById(id: string): (Employee & {
@@ -487,8 +515,9 @@ export function getEmployeeById(id: string): (Employee & {
   branch?: Branch | null;
 }) | null {
   const store = readStore();
-  const emp = store.employees.find((e) => e.id === id);
-  if (!emp) return null;
+  const found = store.employees.find((e) => e.id === id);
+  if (!found) return null;
+  const emp = normalizeAssignments(found);
 
   const deptMap = new Map(store.departments.map((d) => [d.id, d]));
   const branchMap = new Map((store.branches || []).map((b) => [b.id, b]));
@@ -586,9 +615,27 @@ export function saveEmployee(data: Partial<Employee>): Employee {
     store.employees.push(updatedEmp);
   }
 
-  // If employee is assigned to a position, ensure that position's status is 'mavjud'
-  if (updatedEmp.position_id) {
-    const posIdx = store.positions.findIndex((p) => p.id === updatedEmp.position_id);
+  // Ish joylari (filial + lavozim). Yangi forma `assignments` yuboradi; eski so'rovlar
+  // (faqat position_id / branch_ids) kelsa, ish joylari shulardan qayta tuziladi.
+  const empIdx = store.employees.findIndex((e) => e.id === updatedEmp.id);
+  const validBranch = (b: string) => b === "all" || (store.branches || []).some((x) => x.id === b);
+  const validPos = (p: string | null) => !p || store.positions.some((x) => x.id === p);
+  let nextAssignments: EmployeeAssignment[] | undefined;
+  if (Array.isArray(data.assignments)) {
+    nextAssignments = data.assignments.filter(
+      (a) => a && validBranch(String(a.branch_id)) && validPos(a.position_id ?? null)
+    );
+    if (nextAssignments.length === 0) throw new ValidationError("Kamida bitta filial va lavozim belgilang");
+  } else if (data.position_id !== undefined || data.branch_id !== undefined || data.branch_ids !== undefined) {
+    const { assignments: _old, ...legacy } = updatedEmp; // eslint-disable-line @typescript-eslint/no-unused-vars
+    nextAssignments = getEmployeeAssignments(legacy);
+  }
+  updatedEmp = normalizeAssignments(updatedEmp, nextAssignments);
+  if (empIdx >= 0) store.employees[empIdx] = updatedEmp;
+
+  // Xodim egallagan har bir lavozim "mavjud" holatiga o'tadi
+  for (const posId of employeePositionIds(updatedEmp)) {
+    const posIdx = store.positions.findIndex((p) => p.id === posId);
     if (posIdx >= 0 && store.positions[posIdx].status === "rejalashtirilgan") {
       store.positions[posIdx].status = "mavjud";
     }
@@ -641,8 +688,15 @@ export function restoreEmployee(id: string): Employee | null {
   if (!emp) return null;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { archived_at, archived_position_title, ...rest } = emp;
-  const positionExists = rest.position_id ? store.positions.some((p) => p.id === rest.position_id) : false;
-  const restored: Employee = { ...rest, position_id: positionExists ? rest.position_id : null };
+  const posOk = (p: string | null) => !p || store.positions.some((x) => x.id === p);
+  const branchOk = (b: string) => b === "all" || (store.branches || []).some((x) => x.id === b);
+  const kept = getEmployeeAssignments(rest)
+    .filter((a) => branchOk(a.branch_id))
+    .map((a) => ({ ...a, position_id: posOk(a.position_id) ? a.position_id : null }));
+  const restored: Employee = normalizeAssignments(
+    rest as Employee,
+    kept.length > 0 ? kept : [{ branch_id: store.branches?.[0]?.id || "branch-1", position_id: null }]
+  );
   store.archivedEmployees = (store.archivedEmployees || []).filter((e) => e.id !== id);
   store.employees = [...store.employees.filter((e) => e.id !== id), restored];
   writeStore(store);
@@ -697,6 +751,7 @@ export function saveBranch(data: Partial<Branch>): Branch {
           data.capacity_estimate !== undefined
             ? Number(data.capacity_estimate) || 0
             : store.branches[idx].capacity_estimate,
+        ...branchExtras(data, store.branches[idx]),
       };
       store.branches[idx] = updatedBranch;
     } else {
@@ -706,6 +761,7 @@ export function saveBranch(data: Partial<Branch>): Branch {
         student_count: Number(data.student_count) || 0,
         room_count: Number(data.room_count) || 0,
         capacity_estimate: Number(data.capacity_estimate) || 0,
+        ...branchExtras(data),
         created_at: new Date().toISOString(),
       };
       store.branches.push(updatedBranch);
@@ -717,6 +773,7 @@ export function saveBranch(data: Partial<Branch>): Branch {
       student_count: Number(data.student_count) || 0,
       room_count: Number(data.room_count) || 0,
       capacity_estimate: Number(data.capacity_estimate) || 0,
+      ...branchExtras(data),
       created_at: new Date().toISOString(),
     };
     store.branches.push(updatedBranch);
@@ -726,8 +783,31 @@ export function saveBranch(data: Partial<Branch>): Branch {
   return updatedBranch;
 }
 
+function optionalCount(v: unknown, fallback: number | null | undefined): number | null {
+  if (v === undefined) return fallback ?? null;
+  if (v === null || v === "") return null;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function branchExtras(data: Partial<Branch>, current?: Branch) {
+  return {
+    seats_per_room: optionalCount(data.seats_per_room, current?.seats_per_room),
+    shifts_per_day: optionalCount(data.shifts_per_day, current?.shifts_per_day),
+    day_groups: optionalCount(data.day_groups, current?.day_groups),
+    founder_employee_id:
+      data.founder_employee_id !== undefined ? data.founder_employee_id || null : current?.founder_employee_id ?? null,
+  };
+}
+
 export function deleteBranch(id: string): boolean {
   const store = readStore();
+  const staff = store.employees.filter((e) => getEmployeeAssignments(e).some((a) => a.branch_id === id));
+  if (staff.length > 0) {
+    throw new ValidationError(
+      `Bu filialda ${staff.length} ta xodim ishlaydi. Avval ularni boshqa filialga o'tkazing yoki shu filialdan olib tashlang.`
+    );
+  }
   if (Array.isArray(store.branches)) {
     store.branches = store.branches.filter((b) => b.id !== id);
     writeStore(store);
@@ -764,7 +844,23 @@ export function getFullOrgStructure(): any[] {
       const deptPositions = store.positions
         .filter((p) => p.department_id === dept.id)
         .map((pos) => {
-          const posEmployees = employees.filter((e) => e.position_id === pos.id);
+          // Har bir xodim shu lavozimni egallagan filiallari bilan ko'rsatiladi
+          // (masalan, bir filialda ustoz, boshqasida menejer bo'lsa — ikki joyda chiqadi)
+          const posEmployees = employees.flatMap((e) => {
+            const roleAssignments = (e.assignments || []).filter((a) => a.position_id === pos.id);
+            if (roleAssignments.length === 0) return [];
+            const branchIds = roleAssignments.map((a) => a.branch_id);
+            return [
+              {
+                ...e,
+                assignments: roleAssignments,
+                branch_ids: branchIds,
+                branch_id: branchIds[0],
+                position_id: pos.id,
+                position: { ...pos, department: dept },
+              },
+            ];
+          });
           return {
             ...pos,
             status: pos.status,
@@ -853,14 +949,15 @@ export function getOrgStructureHash(
       id: e.id,
       position_id: e.position_id,
       branch_id: e.branch_id,
+      assignments: getEmployeeAssignments(e),
       full_name: e.full_name,
       personal_yqm: e.personal_yqm,
     })),
     branches: branches.map((b) => ({
       id: b.id,
       name: b.name,
-      student_count: b.student_count,
       room_count: b.room_count,
+      capacity_estimate: b.capacity_estimate,
     })),
   };
 

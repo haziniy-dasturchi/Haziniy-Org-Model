@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { Plus, Edit, Trash2, Users, Search, ExternalLink, Phone, Calendar, Building2, Check, Archive, RotateCcw } from "lucide-react";
-import { Employee, Position, Department, Branch, isEmployeeInBranch } from "@/types";
+import { Plus, Edit, Trash2, Users, Search, ExternalLink, Phone, Calendar, Building2, Archive, RotateCcw, Crown } from "lucide-react";
+import { Employee, Position, Department, Branch, isEmployeeInBranch, getEmployeeAssignments } from "@/types";
 import { EmployeeModal } from "./EmployeeModal";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { useToast } from "./ToastContext";
@@ -133,7 +133,9 @@ export function EmployeesTab({
   const filtered = branchFiltered.filter((emp) =>
     emp.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     (emp.phone && emp.phone.includes(searchTerm)) ||
-    (emp.position?.title && emp.position.title.toLowerCase().includes(searchTerm.toLowerCase()))
+    getEmployeeAssignments(emp).some((a) =>
+      (positions.find((p) => p.id === a.position_id)?.title || "").toLowerCase().includes(searchTerm.toLowerCase())
+    )
   );
 
   const handleOpenAdd = () => {
@@ -386,7 +388,7 @@ export function EmployeesTab({
             <thead className="bg-slate-50 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="py-3.5 px-4 sm:px-6">Xodim F.I.Sh</th>
-                <th className="py-3.5 px-4 sm:px-6">Lavozim & Bo&apos;lim</th>
+                <th className="py-3.5 px-4 sm:px-6">Lavozim · Filial</th>
                 <th className="py-3.5 px-4 sm:px-6">Telefon</th>
                 <th className="py-3.5 px-4 sm:px-6">Shaxsiy YQM</th>
                 <th className="py-3.5 px-4 sm:px-6 text-right w-36">Amallar</th>
@@ -395,9 +397,6 @@ export function EmployeesTab({
             <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
               {filtered.length > 0 ? (
                 filtered.map((emp) => {
-                  const pos = emp.position || positions.find((p) => p.id === emp.position_id);
-                  const dept = pos?.department;
-
                   return (
                     <tr key={emp.id} className="hover:bg-slate-50/80 transition">
                       <td className="py-4 px-4 sm:px-6">
@@ -430,79 +429,41 @@ export function EmployeesTab({
                       </td>
 
                       <td className="py-4 px-4 sm:px-6">
-                        {pos ? (
-                          <div>
-                            <span className="font-bold text-slate-800 text-xs block">
-                              {pos.title}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                              {dept && (
-                                <span
-                                  className="inline-block text-[10px] font-bold text-white px-2 py-0.5 rounded-full"
-                                  style={{ backgroundColor: dept.color_hex || "#1D4ED8" }}
-                                >
-                                  {dept.name}
+                        <div className="flex flex-col gap-1">
+                          {getEmployeeAssignments(emp).map((a, i) => {
+                            const ap = positions.find((p) => p.id === a.position_id);
+                            const br = a.branch_id === "all" ? null : branches.find((b) => b.id === a.branch_id);
+                            const dimmed = activeBranch !== "all" && a.branch_id !== activeBranch;
+                            return (
+                              <div
+                                key={a.branch_id + i}
+                                className={`flex flex-wrap items-center gap-1 ${dimmed ? "opacity-50" : ""}`}
+                              >
+                                <span className="font-bold text-slate-800 text-xs">
+                                  {ap ? ap.title : <span className="text-slate-400 font-medium">Lavozimsiz</span>}
                                 </span>
-                              )}
-                              {emp.branch_id === "all" ? (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-900 bg-emerald-100/90 border border-emerald-300 px-2 py-0.5 rounded-full">
-                                  <Building2 className="w-2.5 h-2.5 text-emerald-700" />
-                                  Umumiy boshqaruv
-                                </span>
-                              ) : emp.branch_ids && emp.branch_ids.length > 0 ? (
-                                emp.branch_ids.map((bId) => {
-                                  const br = branches.find((b) => b.id === bId);
-                                  if (!br) return null;
-                                  return (
-                                    <span
-                                      key={bId}
-                                      className="inline-flex items-center gap-1 text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-full"
-                                    >
-                                      <Building2 className="w-2.5 h-2.5 text-teal-600" />
-                                      {br.name}
-                                    </span>
-                                  );
-                                })
-                              ) : (emp.branch || branches.find((b) => b.id === emp.branch_id)) ? (
+                                {ap?.department && (
+                                  <span
+                                    className="inline-block text-[10px] font-bold text-white px-2 py-0.5 rounded-full"
+                                    style={{ backgroundColor: ap.department.color_hex || "#1D4ED8" }}
+                                  >
+                                    {ap.department.name}
+                                  </span>
+                                )}
                                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-full">
                                   <Building2 className="w-2.5 h-2.5 text-teal-600" />
-                                  {(emp.branch || branches.find((b) => b.id === emp.branch_id))?.name}
+                                  {br ? br.name : "Umumiy"}
                                 </span>
-                              ) : null}
-                            </div>
-                          </div>
-                        ) : (
-                          <div>
-                            <span className="text-xs text-slate-400 block">Lavozimsiz</span>
-                            <div className="flex flex-wrap items-center gap-1 mt-1">
-                              {emp.branch_id === "all" ? (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-900 bg-emerald-100/90 border border-emerald-300 px-2 py-0.5 rounded-full">
-                                  <Building2 className="w-2.5 h-2.5 text-emerald-700" />
-                                  Umumiy boshqaruv
-                                </span>
-                              ) : emp.branch_ids && emp.branch_ids.length > 0 ? (
-                                emp.branch_ids.map((bId) => {
-                                  const br = branches.find((b) => b.id === bId);
-                                  if (!br) return null;
-                                  return (
-                                    <span
-                                      key={bId}
-                                      className="inline-flex items-center gap-1 text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-full"
-                                    >
-                                      <Building2 className="w-2.5 h-2.5 text-teal-600" />
-                                      {br.name}
-                                    </span>
-                                  );
-                                })
-                              ) : (emp.branch || branches.find((b) => b.id === emp.branch_id)) ? (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-full">
-                                  <Building2 className="w-2.5 h-2.5 text-teal-600" />
-                                  {(emp.branch || branches.find((b) => b.id === emp.branch_id))?.name}
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                        )}
+                                {br?.founder_employee_id === emp.id && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                                    <Crown className="w-2.5 h-2.5 text-amber-600" />
+                                    Asoschi
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </td>
 
                       <td className="py-4 px-4 sm:px-6">
