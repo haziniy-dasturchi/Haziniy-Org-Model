@@ -31,10 +31,15 @@ export function getSyncSupabaseClient(forceFallback = false) {
         fetch: (input: RequestInfo | URL, init?: RequestInit) => {
           return fetch(input, {
             ...init,
-            signal: init?.signal ?? AbortSignal.timeout(15000),
+            signal: init?.signal ?? AbortSignal.timeout(20000),
             cache: "no-store",
             next: { revalidate: 0 },
-          } as RequestInit);
+          } as RequestInit).catch((err: any) => {
+            // undici hides the real reason (size limit, reset, DNS...) in err.cause
+            const cause = err?.cause ? ` (cause: ${err.cause.code || ""} ${err.cause.message || err.cause})` : "";
+            const size = typeof init?.body === "string" ? ` [body ${(init.body.length / 1048576).toFixed(2)}MB]` : "";
+            throw new TypeError(`${err?.message || "fetch failed"}${cause}${size}`);
+          });
         },
       },
     });
